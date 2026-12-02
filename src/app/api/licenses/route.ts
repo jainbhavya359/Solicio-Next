@@ -1,15 +1,25 @@
 import connect from "@/src/dbConfig/dbConnection";
 import License from "@/src/models/LicensesModel";
+import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
 import { NextRequest, NextResponse } from "next/server";
-
-connect();
 
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
+    const authResult = await requireAuthenticatedBusiness(body?.email);
+    if (!authResult.ok) return authResult.response;
+
+    if (!body?.licenseName) {
+      return NextResponse.json(
+        { error: "licenseName is required" },
+        { status: 400 }
+      );
+    }
+
+    await connect();
 
     const license = await License.create({
-      email: body.email,
+      email: authResult.email,
       licenseName: body.licenseName,
       licenseCategory: body.licenseCategory,
       issuingAuthority: body.issuingAuthority,
@@ -37,18 +47,15 @@ export async function POST(req: NextRequest) {
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
-    const email = searchParams.get("email");
+    const claimedEmail = searchParams.get("email");
+    const authResult = await requireAuthenticatedBusiness(claimedEmail);
+    if (!authResult.ok) return authResult.response;
 
-    if (!email) {
-      return NextResponse.json(
-        { error: "Email is required" },
-        { status: 400 }
-      );
-    }
+    await connect();
 
-    const licenses = await License.find({ email }).sort({
-      expiryDate: 1,
-    });
+    const licenses = await License.find({ email: authResult.email })
+      .sort({ expiryDate: 1 })
+      .lean();
 
     return NextResponse.json(licenses);
   } catch (error) {
@@ -64,6 +71,10 @@ export async function DELETE(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     const id = searchParams.get("id");
+    const claimedEmail = searchParams.get("email");
+
+    const authResult = await requireAuthenticatedBusiness(claimedEmail);
+    if (!authResult.ok) return authResult.response;
 
     if (!id) {
       return NextResponse.json(
@@ -72,7 +83,12 @@ export async function DELETE(req: NextRequest) {
       );
     }
 
-    const deleted = await License.findByIdAndDelete(id);
+    await connect();
+
+    const deleted = await License.findOneAndDelete({
+      _id: id,
+      email: authResult.email,
+    });
 
     if (!deleted) {
       return NextResponse.json(
@@ -93,4 +109,3 @@ export async function DELETE(req: NextRequest) {
     );
   }
 }
-

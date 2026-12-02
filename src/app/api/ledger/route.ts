@@ -1,18 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
 import connect from "@/src/dbConfig/dbConnection";
+import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
 import { LedgerEntry } from "@/src/models/LedgerEntryModel";
 import { EntryCounter } from "@/src/models/EntryCounterModel";
 import { VOUCHER_RULES } from "@/src/utils/voucherRules";
+import { mulMoney } from "@/src/utils/money";
 import mongoose from "mongoose";
 
 export async function POST(req: NextRequest) {
   await connect();
   const session = await mongoose.startSession();
-  session.startTransaction();
 
   try {
+    const body = await req.json();
     const {
-      email,
       date,
       voucherType,
       itemName,
@@ -20,9 +21,13 @@ export async function POST(req: NextRequest) {
       quantity,
       rate,
       narration = "",
-    } = await req.json();
+    } = body;
 
-    if (!email || !voucherType || !itemName || !unit || !quantity || !rate) {
+    const authResult = await requireAuthenticatedBusiness(body?.email);
+    if (!authResult.ok) return authResult.response;
+    const { email } = authResult;
+
+    if (!voucherType || !itemName || !unit || !quantity || rate == null) {
       return NextResponse.json(
         { error: "Missing required fields" },
         { status: 400 }
@@ -37,10 +42,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    session.startTransaction();
+
     const txDate = date ? new Date(date) : new Date();
     const dateKey = txDate.toISOString().slice(0, 10).replace(/-/g, "");
 
-    // 🔢 Voucher counter (atomic)
     const counter = await EntryCounter.findOneAndUpdate(
       { email, series: voucherType, dateKey },
       { $inc: { seq: 1 } },
@@ -53,37 +59,39 @@ export async function POST(req: NextRequest) {
     const creditQty = rule.credit ? quantity : 0;
 
     const [entry] = await LedgerEntry.create(
-      [{
-        email,
-        date: txDate,
-        voucherType,
-        voucherNo,
-        itemName,
-        unit,
-        debitQty,
-        creditQty,
-        rate,
-        amount: quantity * rate,
-        narration,
-      }],
+      [
+        {
+          email,
+          date: txDate,
+          voucherType,
+          voucherNo,
+          itemName,
+          unit,
+          debitQty,
+          creditQty,
+          rate,
+          amount: mulMoney(quantity, rate),
+          narration,
+        },
+      ],
       { session }
     );
 
     await session.commitTransaction();
     return NextResponse.json({ success: true, entry });
-
-  } catch (err: any) {
-    await session.abortTransaction();
-
-    // Duplicate voucher safety
-    if (err.code === 11000) {
+  } catch (err: unknown) {
+    if (session.inTransaction()) {
+      await session.abortTransaction();
+    }
+    const mongoErr = err as { code?: number };
+    if (mongoErr?.code === 11000) {
       return NextResponse.json(
         { error: "Duplicate voucher detected" },
         { status: 409 }
       );
     }
 
-    console.error(err);
+    console.error("Ledger POST error:", err);
     return NextResponse.json(
       { error: "Ledger entry failed" },
       { status: 500 }
@@ -93,35 +101,28 @@ export async function POST(req: NextRequest) {
   }
 }
 
-
-
 export async function GET(req: NextRequest) {
-  await connect();
-
   try {
     const { searchParams } = new URL(req.url);
+    const authResult = await requireAuthenticatedBusiness(searchParams.get("email"));
+    if (!authResult.ok) return authResult.response;
+    const { email } = authResult;
 
-    const email = searchParams.get("email");
-    const page = Number(searchParams.get("page") || 1);
-    const limit = Math.min(Number(searchParams.get("limit") || 50), 200);
+    const page = Math.max(1, Number(searchParams.get("page") || 1));
+    const limit = Math.min(Math.max(1, Number(searchParams.get("limit") || 50)), 200);
 
-    if (!email) {
-      return NextResponse.json({ error: "Email required" }, { status: 400 });
-    }
+    await connect();
 
     const match = { email };
-
-    // 1️⃣ Total rows
     const totalCount = await LedgerEntry.countDocuments(match);
 
     const startFromEnd = Math.max(totalCount - page * limit, 0);
-    const pageSize = Math.min(limit, totalCount - (page - 1) * limit);
+    const pageSize = Math.max(0, Math.min(limit, totalCount - (page - 1) * limit));
 
     let runningBalance = 0;
 
-    // 2️⃣ Opening balance of entries before this page
     if (startFromEnd > 0) {
-      const openingAgg = await LedgerEntry.aggregate([
+      const openingAgg = await LedgerEntry.aggregate<{ balance: number }>([
         { $match: match },
         { $sort: { date: 1, createdAt: 1 } },
         { $limit: startFromEnd },
@@ -129,13 +130,7 @@ export async function GET(req: NextRequest) {
           $group: {
             _id: null,
             balance: {
-              $sum: {
-                $cond: [
-                  { $eq: ["$isReversal", true] },
-                  0,
-                  { $subtract: ["$debitQty", "$creditQty"] },
-                ],
-              },
+              $sum: { $subtract: ["$debitQty", "$creditQty"] },
             },
           },
         },
@@ -144,27 +139,24 @@ export async function GET(req: NextRequest) {
       runningBalance = openingAgg[0]?.balance || 0;
     }
 
-    // 3️⃣ Page rows fetched
-    const rows = await LedgerEntry.find(match)
-      .sort({ date: 1, createdAt: 1 })
-      .skip(startFromEnd)
-      .limit(pageSize)
-      .select(
-        "date voucherType voucherNo itemName unit debitQty creditQty narration isReversal partyName partyType"
-      )
-      .lean();
+    const rows =
+      pageSize > 0
+        ? await LedgerEntry.find(match)
+            .sort({ date: 1, createdAt: 1 })
+            .skip(startFromEnd)
+            .limit(pageSize)
+            .select(
+              "date voucherType voucherNo itemName unit debitQty creditQty narration isReversal reversedEntryId partyName partyType amount"
+            )
+            .lean()
+        : [];
 
-    // 4️⃣ Compute balances after fetching current page and adjusting with previous values
     const computed = rows.map((r) => {
-      if (!r.isReversal) {
-        runningBalance += r.debitQty || 0;
-        runningBalance -= r.creditQty || 0;
-      }
-
+      runningBalance += r.debitQty || 0;
+      runningBalance -= r.creditQty || 0;
       return { ...r, balance: runningBalance };
     });
 
-    // 5️⃣ Reverse for UI 
     computed.reverse();
 
     return NextResponse.json({
@@ -173,9 +165,8 @@ export async function GET(req: NextRequest) {
       hasMore: startFromEnd > 0,
       rows: computed,
     });
-
   } catch (err) {
-    console.error(err);
+    console.error("Ledger GET error:", err);
     return NextResponse.json(
       { error: "Failed to fetch ledger" },
       { status: 500 }

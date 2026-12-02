@@ -54,9 +54,9 @@ const PartySchema = new Schema(
 // Compound index to prevent duplicate names for the same user
 PartySchema.index({ email: 1, name: 1 }, { unique: true });
 
-// Force Mongoose to re-register the schema so newly added fields during dev won't be dropped
-if (models.Party) {
+// Force Mongoose to re-register the schema in dev so newly added fields won't be dropped
+if (process.env.NODE_ENV !== "production" && models.Party) {
     delete models.Party;
 }
 
-export const Party = model("Party", PartySchema);
+export const Party = models.Party || model("Party", PartySchema);

@@ -7,7 +7,7 @@ import ActivityRecencyCard from "./ActivityRecencyCard";
 import { Activity, TrendingUp, AlertCircle, CheckCircle2 } from "lucide-react";
 
 // 1. Define a specific interface for your data
-interface BusinessHealthData {
+export interface BusinessHealthData {
   healthScore: number;
   status: string;
   breakdown: Record<string, number | string>;
@@ -18,7 +18,7 @@ interface BusinessHealthData {
   alerts?: Array<{ type: string; message: string; suggestion: string }>;
 }
 
-export default function BusinessHealthCard({ data }: { data: BusinessHealthData }) {
+export default function BusinessHealthCard({ data }: { data?: BusinessHealthData | null }) {
   if (!data) return null;
 
   const scoreColor =

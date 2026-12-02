@@ -3,129 +3,185 @@ import connect from "@/src/dbConfig/dbConnection";
 import { LedgerEntry } from "@/src/models/LedgerEntryModel";
 import { StockLayer } from "@/src/models/StockLayerModel";
 import { Products } from "@/src/models/ProductModel";
-import { calculateCompositeStock } from "@/src/utils/compositeStock";
-
-async function stockValueAsOf(email: string, date: Date) {
-    const layers = await StockLayer.find({
-        email,
-        date: { $lte: date },
-        qtyRemaining: { $gt: 0 },
-    }).lean();
-
-    return layers.reduce(
-        (s, l) => s + l.qtyRemaining * l.rate,
-        0
-    );
-}
+import { calculateCompositeStockFromMap } from "@/src/utils/compositeStock";
+import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
+import { buildHalfOpenDateRange } from "@/src/utils/dates";
+import { computeProfitLossSummary } from "@/src/utils/profitLoss";
+import { roundMoney } from "@/src/utils/money";
 
 export async function GET(req: NextRequest) {
-    await connect();
-
+  try {
     const { searchParams } = new URL(req.url);
-    const email = searchParams.get("email");
+    const claimedEmail = searchParams.get("email");
     const from = searchParams.get("from");
     const to = searchParams.get("to");
 
-    if (!email || !from || !to) {
-        return NextResponse.json(
-            { error: "Missing required parameters: email, from, and to are required" },
-            { status: 400 }
-        );
+    const authResult = await requireAuthenticatedBusiness(claimedEmail);
+    if (!authResult.ok) return authResult.response;
+    const email = authResult.email;
+
+    if (!from || !to) {
+      return NextResponse.json(
+        { error: "Missing required parameters: from and to are required" },
+        { status: 400 }
+      );
     }
 
-    const fromDate = new Date(from);
-    const toDate = new Date(to);
+    const { startInclusive, endExclusive } = buildHalfOpenDateRange(from, to);
 
-    try {
-        /* ---------- 1. P&L SUMMARY ---------- */
-        const openingStock = await stockValueAsOf(email, fromDate);
-        const closingStock = await stockValueAsOf(email, toDate);
+    await connect();
 
-        const salesEntries = await LedgerEntry.find({
-            email,
-            voucherType: "Sale",
-            isReversal: false,
-            date: { $gte: fromDate, $lte: toDate },
-        }).sort({ date: 1 }).lean();
-
-        const totalSales = salesEntries.reduce((s, r) => s + (r.amount || 0), 0);
-
-        const purchasesEntries = await LedgerEntry.find({
-            email,
-            voucherType: "Purchase",
-            isReversal: false,
-            date: { $gte: fromDate, $lte: toDate },
-        }).sort({ date: 1 }).lean();
-
-        const totalPurchases = purchasesEntries.reduce((s, r) => s + (r.amount || 0), 0);
-
-        // Expenses logic (matching profit-loss/route.ts)
-        const expensesEntries = await LedgerEntry.find({
-            email,
-            voucherType: "Expense", // Note: Ensure this matches how expenses are logged
-            date: { $gte: fromDate, $lte: toDate },
-        }).sort({ date: 1 }).lean();
-
-        const totalExpenses = expensesEntries.reduce((s, r) => s + (r.amount || 0), 0);
-
-        const writeOffs = await LedgerEntry.find({
-            email,
-            voucherType: "StockWriteOff",
-            date: { $gte: fromDate, $lte: toDate },
-        }).lean();
-
-        const inventoryWriteDowns = writeOffs.reduce((s, r) => s + (r.amount || 0), 0);
-
-        const cogs = openingStock + totalPurchases - closingStock;
-        const grossProfit = totalSales - cogs;
-        const netProfit = grossProfit - totalExpenses - inventoryWriteDowns;
-
-        /* ---------- 2. CURRENT INVENTORY STATUS ---------- */
-        const currentProducts = await Products.find({ email }).lean();
-        const inventoryBreakdown = [];
-
-        for (const p of currentProducts) {
-            let qty = 0;
-            if (p.productType === "composite") {
-                qty = await calculateCompositeStock(p, null);
-            } else {
-                qty = p.quantity;
-            }
-
-            inventoryBreakdown.push({
-                name: p.name,
-                unit: p.unit,
-                quantity: qty,
-                rate: p.sellingPrice || 0,
-                value: qty * (p.purchasePrice || 0) // Valuation at cost
-            });
-        }
-
-        /* ---------- 3. RESPONSE ---------- */
-        return NextResponse.json({
-            period: { from, to },
-            summary: {
-                openingStock,
-                purchases: totalPurchases,
-                closingStock,
-                cogs,
-                sales: totalSales,
-                grossProfit,
-                expenses: totalExpenses,
-                inventoryWriteDowns,
-                netProfit,
-                netMargin: totalSales > 0 ? ((netProfit / totalSales) * 100).toFixed(2) : 0
+    const [periodEntries, postPeriodCogsRows, closingLayersAgg, currentProducts] =
+      await Promise.all([
+        LedgerEntry.find({
+          email,
+          date: { $gte: startInclusive, $lt: endExclusive },
+        })
+          .sort({ date: 1 })
+          .lean(),
+        LedgerEntry.aggregate([
+          {
+            $match: {
+              email,
+              voucherType: { $in: ["Sale", "SaleReturn"] },
+              date: { $gte: endExclusive },
             },
-            details: {
-                sales: salesEntries,
-                purchases: purchasesEntries,
-                expenses: expensesEntries,
-                inventory: inventoryBreakdown
-            }
-        });
+          },
+          {
+            $group: {
+              _id: { voucherType: "$voucherType", isReversal: "$isReversal" },
+              costAmount: { $sum: { $ifNull: ["$costAmount", 0] } },
+            },
+          },
+        ]),
+        StockLayer.aggregate([
+          {
+            $match: {
+              email,
+              date: { $lt: endExclusive },
+              qtyRemaining: { $gt: 0 },
+            },
+          },
+          {
+            $group: {
+              _id: null,
+              totalValue: { $sum: { $multiply: ["$qtyRemaining", "$rate"] } },
+            },
+          },
+        ]),
+        Products.find({ email }).lean(),
+      ]);
 
-    } catch (error) {
-        console.error("Financial report generation error:", error);
-        return NextResponse.json({ error: "Failed to generate financial report" }, { status: 500 });
+    const totals = {
+      sales: 0,
+      salesReturns: 0,
+      purchases: 0,
+      purchaseReturns: 0,
+      cogsSales: 0,
+      cogsReturns: 0,
+      expenses: 0,
+      taxesPaid: 0,
+      inventoryWriteDowns: 0,
+    };
+
+    const salesEntries = [];
+    const purchasesEntries = [];
+    const expensesEntries = [];
+
+    for (const entry of periodEntries) {
+      const amt = Number(entry.amount || 0);
+      const cost = Number(entry.costAmount || 0);
+      const isRev = Boolean(entry.isReversal);
+
+      switch (entry.voucherType) {
+        case "Sale":
+          totals.sales += amt;
+          totals.cogsSales += cost;
+          if (!isRev) salesEntries.push(entry);
+          break;
+        case "SaleReturn":
+          totals.salesReturns += isRev ? -amt : amt;
+          totals.cogsReturns += isRev ? -cost : cost;
+          break;
+        case "Purchase":
+          totals.purchases += amt;
+          if (!isRev) purchasesEntries.push(entry);
+          break;
+        case "PurchaseReturn":
+          totals.purchaseReturns += isRev ? -amt : amt;
+          break;
+        case "Expense":
+          totals.expenses += amt;
+          expensesEntries.push(entry);
+          break;
+        case "TaxPayment":
+          totals.taxesPaid += amt;
+          break;
+        case "StockWriteOff":
+          totals.inventoryWriteDowns += amt;
+          break;
+      }
     }
+
+    let postPeriodNetCogs = 0;
+    for (const row of postPeriodCogsRows) {
+      const { voucherType, isReversal } = row._id as {
+        voucherType: string;
+        isReversal: boolean;
+      };
+      const cost = Number(row.costAmount || 0);
+      if (voucherType === "Sale") {
+        postPeriodNetCogs += cost;
+      } else if (voucherType === "SaleReturn") {
+        postPeriodNetCogs -= isReversal ? -cost : cost;
+      }
+    }
+
+    const closingLayerCurrentValue = Number(closingLayersAgg[0]?.totalValue || 0);
+    const closingStockRaw = closingLayerCurrentValue + postPeriodNetCogs;
+    const summary = computeProfitLossSummary(totals, closingStockRaw);
+
+    const qtyById = new Map<string, number>();
+    for (const p of currentProducts) {
+      qtyById.set(String(p._id), Number(p.quantity || 0));
+    }
+
+    const inventoryBreakdown = currentProducts.map((p) => {
+      const qty =
+        p.productType === "composite"
+          ? calculateCompositeStockFromMap(p, qtyById)
+          : Number(p.quantity || 0);
+
+      return {
+        name: p.name,
+        unit: p.unit,
+        quantity: qty,
+        rate: p.sellingPrice || 0,
+        value: roundMoney(qty * (p.purchasePrice || 0)),
+      };
+    });
+
+    return NextResponse.json({
+      period: { from, to },
+      summary: {
+        ...summary,
+        netMargin:
+          summary.sales > 0
+            ? Number(((summary.netProfit / summary.sales) * 100).toFixed(2))
+            : 0,
+      },
+      details: {
+        sales: salesEntries,
+        purchases: purchasesEntries,
+        expenses: expensesEntries,
+        inventory: inventoryBreakdown,
+      },
+    });
+  } catch (error) {
+    console.error("Financial report generation error:", error);
+    return NextResponse.json(
+      { error: "Failed to generate financial report" },
+      { status: 500 }
+    );
+  }
 }

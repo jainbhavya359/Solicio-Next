@@ -1,28 +1,53 @@
 import connect from "@/src/dbConfig/dbConnection";
 import { Products } from "@/src/models/ProductModel";
+import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
+import { roundMoney } from "@/src/utils/money";
 import { NextRequest, NextResponse } from "next/server";
 
-export async function POST(req: NextRequest) {
-  await connect();
+interface RecipeInputItem {
+  productId: string;
+  qtyRequired: number;
+}
 
+export async function POST(req: NextRequest) {
   try {
     const {
-      email,
+      email: claimedEmail,
       name,
       unit,
       sellingPrice,
-      recipe, // [{ productId, qtyRequired }]
-    } = await req.json();
+      recipe,
+    } = (await req.json()) as {
+      email?: string;
+      name?: string;
+      unit?: string;
+      sellingPrice?: number;
+      recipe?: RecipeInputItem[];
+    };
 
-    if (!email || !name || !unit || !Array.isArray(recipe) || recipe.length === 0) {
+    const authResult = await requireAuthenticatedBusiness(claimedEmail);
+    if (!authResult.ok) return authResult.response;
+    const email = authResult.email;
+
+    if (!name || !unit || !Array.isArray(recipe) || recipe.length === 0) {
       return NextResponse.json({ error: "Invalid payload" }, { status: 400 });
     }
 
-    // Fetch ingredient products
+    for (const item of recipe) {
+      if (!item.productId || !Number.isFinite(Number(item.qtyRequired)) || Number(item.qtyRequired) <= 0) {
+        return NextResponse.json(
+          { error: "All recipe ingredients require a valid positive qtyRequired" },
+          { status: 400 }
+        );
+      }
+    }
+
+    await connect();
+
     const ingredients = await Products.find({
-      _id: { $in: recipe.map(r => r.productId) },
+      _id: { $in: recipe.map((r) => r.productId) },
       email,
-    });
+    }).lean();
 
     if (ingredients.length !== recipe.length) {
       return NextResponse.json(
@@ -31,14 +56,14 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Build safe recipe
-    const finalRecipe = recipe.map(r => {
-      const p = ingredients.find(i => i._id.toString() === r.productId);
+    const byId = new Map(ingredients.map((i) => [String(i._id), i]));
+    const finalRecipe = recipe.map((r) => {
+      const p = byId.get(String(r.productId))!;
       return {
-        productId: p!._id,
-        productName: p!.name,
-        unit: p!.unit,
-        qtyRequired: r.qtyRequired,
+        productId: p._id,
+        productName: p.name,
+        unit: p.unit,
+        qtyRequired: Number(r.qtyRequired),
       };
     });
 
@@ -46,16 +71,18 @@ export async function POST(req: NextRequest) {
       email,
       name: name.trim().toLowerCase(),
       unit,
-      sellingPrice,
+      sellingPrice: roundMoney(Number(sellingPrice || 0)),
       productType: "composite",
       recipe: finalRecipe,
-      quantity: 0, // derived, not used
+      quantity: 0,
     });
 
     return NextResponse.json({ success: true, product });
-
   } catch (err) {
-    console.error(err);
-    return NextResponse.json({ error: "Failed to create composite product" }, { status: 500 });
+    console.error("Composite product create error:", err);
+    return NextResponse.json(
+      { error: "Failed to create composite product" },
+      { status: 500 }
+    );
   }
 }

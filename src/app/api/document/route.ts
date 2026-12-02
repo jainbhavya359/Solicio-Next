@@ -1,29 +1,44 @@
 import connect from "@/src/dbConfig/dbConnection";
 import { Document } from "@/src/models/DocumentModel";
+import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
 import { NextRequest, NextResponse } from "next/server";
 
 export async function GET(req: NextRequest) {
-  await connect();
+  try {
+    const { searchParams } = new URL(req.url);
+    const claimedEmail = searchParams.get("email");
+    const voucherNo = searchParams.get("voucherNo");
 
-  const { searchParams } = new URL(req.url);
-  const email = searchParams.get("email");
-  const voucherNo = searchParams.get("voucherNo");
+    const authResult = await requireAuthenticatedBusiness(claimedEmail);
+    if (!authResult.ok) return authResult.response;
 
-  if (!email || !voucherNo) {
+    if (!voucherNo) {
+      return NextResponse.json(
+        { error: "Missing voucherNo param" },
+        { status: 400 }
+      );
+    }
+
+    await connect();
+
+    const doc = await Document.findOne({
+      email: authResult.email,
+      voucherNo,
+    }).lean();
+
+    if (!doc) {
+      return NextResponse.json(
+        { error: "Document not found" },
+        { status: 404 }
+      );
+    }
+
+    return NextResponse.json(doc);
+  } catch (err) {
+    console.error("Document fetch error:", err);
     return NextResponse.json(
-      { error: "Missing params" },
-      { status: 400 }
+      { error: "Failed to fetch document" },
+      { status: 500 }
     );
   }
-
-  const doc = await Document.findOne({ email, voucherNo }).lean();
-
-  if (!doc) {
-    return NextResponse.json(
-      { error: "Document not found" },
-      { status: 404 }
-    );
-  }
-
-  return NextResponse.json(doc);
 }

@@ -2,8 +2,10 @@ import { NextResponse } from 'next/server';
 import { logger } from '@/src/lib/telemetry/logger';
 import { v4 as uuidv4 } from 'uuid'; // Project already has uuid
 
-export function withTelemetry(handler: (req: Request, ...args: any[]) => Promise<Response>) {
-  return async function (req: Request, ...args: any[]) {
+export function withTelemetry<TReq extends Request = Request, TArgs extends unknown[] = unknown[]>(
+  handler: (req: TReq, ...args: TArgs) => Promise<Response>
+) {
+  return async function (req: TReq, ...args: TArgs) {
     const start = performance.now();
     const trace_id = req.headers.get('x-trace-id') || uuidv4();
     const url = new URL(req.url);
@@ -20,16 +22,17 @@ export function withTelemetry(handler: (req: Request, ...args: any[]) => Promise
       );
       
       return response;
-    } catch (error: any) {
+    } catch (error: unknown) {
+      const err = error instanceof Error ? error : new Error(String(error));
       const latency_ms = Math.round(performance.now() - start);
       logger.error(
-        { trace_id, latency_ms, error: error.message || error.toString(), stack: error.stack },
+        { trace_id, latency_ms, error: err.message, stack: err.stack },
         `API Request Error: ${url.pathname}`
       );
       
       // Standardize generic 500 errors to prevent leaking stack traces to clients
       return NextResponse.json(
-        { error: "Internal Server Error", message: process.env.NODE_ENV === 'development' ? error.message : undefined }, 
+        { error: "Internal Server Error", message: process.env.NODE_ENV === 'development' ? err.message : undefined }, 
         { status: 500 }
       );
     }

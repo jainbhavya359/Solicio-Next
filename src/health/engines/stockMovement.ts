@@ -1,7 +1,12 @@
 import { LedgerEntry } from "@/src/models/LedgerEntryModel";
 import { TotalStock } from "@/src/models/totalStockModel";
+import { roundMoney } from "@/src/utils/money";
 
-const DAYS_SLOW_THRESHOLD = 30;
+interface StockMovementAggRow {
+  _id: { name: string; unit: string };
+  lastMovedAt?: Date | null;
+  lastSaleAt?: Date | null;
+}
 
 /**
  * Convert days since last sale → movement score (0–30)
@@ -24,45 +29,46 @@ function categoryFromDays(days: number | null) {
 }
 
 export async function computeStockMovement(email: string) {
-  const DAYS_SLOW = 30;
-  const DAYS_DEAD = 60;
   const now = Date.now();
 
-  /* ---------- MOVEMENT AGG ---------- */
-  const movements = await LedgerEntry.aggregate([
-    {
-      $match: {
-        email,
-        isReversal: false,
-        voucherType: {
-          $in: ["Purchase", "Sale", "PurchaseReturn", "SaleReturn"],
-        },
-      },
-    },
-    {
-      $group: {
-        _id: { name: "$itemName", unit: "$unit" },
-        lastMovedAt: { $max: "$date" },
-        lastSaleAt: {
-          $max: {
-            $cond: [
-              { $eq: ["$voucherType", "Sale"] },
-              "$date",
-              null,
-            ],
+  /* ---------- MOVEMENT AGG + STOCK (PARALLEL) ---------- */
+  const [movements, stock] = await Promise.all([
+    LedgerEntry.aggregate<StockMovementAggRow>([
+      {
+        $match: {
+          email,
+          isReversal: false,
+          voucherType: {
+            $in: ["Purchase", "Sale", "PurchaseReturn", "SaleReturn"],
           },
         },
       },
-    },
+      {
+        $group: {
+          _id: { name: "$itemName", unit: "$unit" },
+          lastMovedAt: { $max: "$date" },
+          lastSaleAt: {
+            $max: {
+              $cond: [
+                { $eq: ["$voucherType", "Sale"] },
+                "$date",
+                null,
+              ],
+            },
+          },
+        },
+      },
+    ]),
+    TotalStock.find(
+      {
+        email,
+        quantity: { $gt: 0 },
+      },
+      { name: 1, unit: 1, quantity: 1, price: 1 }
+    ).lean(),
   ]);
 
-  /* ---------- STOCK ---------- */
-  const stock = await TotalStock.find({
-    email,
-    quantity: { $gt: 0 },
-  }).lean();
-
-  const movementMap = new Map<string, any>();
+  const movementMap = new Map<string, StockMovementAggRow>();
   movements.forEach(m => {
     movementMap.set(`${m._id.name}|${m._id.unit}`, m);
   });
@@ -83,7 +89,6 @@ export async function computeStockMovement(email: string) {
     const m = movementMap.get(key);
 
     const lastSaleAt = m?.lastSaleAt || null;
-    const lastMovedAt = m?.lastMovedAt || null;
 
     const daysSinceSale = lastSaleAt
       ? Math.floor((now - lastSaleAt.getTime()) / 86400000)
@@ -95,7 +100,8 @@ export async function computeStockMovement(email: string) {
       scoredProducts++;
     }
 
-    const value = (s.quantity || 0) * (s.price || 0);
+    // TotalStock.price stores cumulative stock value (sum of qty * rate)
+    const value = roundMoney(Math.max(0, s.price || 0));
     totalStockValue += value;
     
     const category = categoryFromDays(daysSinceSale);

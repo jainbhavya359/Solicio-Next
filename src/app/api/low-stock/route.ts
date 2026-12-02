@@ -1,14 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import connect from "@/src/dbConfig/dbConnection";
+import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
 import { LedgerEntry } from "@/src/models/LedgerEntryModel";
 import { Products } from "@/src/models/ProductModel";
-import { calculateCompositeStock } from "@/src/utils/compositeStock";
+import { calculateCompositeStockFromMap } from "@/src/utils/compositeStock";
 
 const DAYS_WINDOW = 30;
 
 type Severity = "LOW" | "MEDIUM" | "CRITICAL" | "OK";
 
-/* 🧠 Severity logic (single source of truth) */
 type SeverityResult = {
   severity: Severity;
   reason: string;
@@ -33,13 +33,13 @@ function evaluateSeverity(
     daysLeft = Number((qty / avgDailySales).toFixed(1));
   }
 
-  // 🔴 HARD QUANTITY RULES (always apply)
   if (qty <= cfg.minQty) {
     return {
       severity: "CRITICAL",
-      reason: daysLeft !== null
-        ? `Stock critical (${qty}), ~${daysLeft} days left`
-        : `Stock below minimum threshold (${cfg.minQty})`,
+      reason:
+        daysLeft !== null
+          ? `Stock critical (${qty}), ~${daysLeft} days left`
+          : `Stock below minimum threshold (${cfg.minQty})`,
       daysLeft,
       status: "Below Minimum",
     };
@@ -48,16 +48,15 @@ function evaluateSeverity(
   if (qty <= cfg.warningQty) {
     return {
       severity: "MEDIUM",
-      reason: daysLeft !== null
-        ? `Low stock (${qty}), ~${daysLeft} days left`
-        : `Low stock (${qty}), refill suggested`,
+      reason:
+        daysLeft !== null
+          ? `Low stock (${qty}), ~${daysLeft} days left`
+          : `Low stock (${qty}), refill suggested`,
       daysLeft,
       status: "Low Stock",
     };
   }
 
-
-  // 📉 VELOCITY-BASED RULES
   if (daysLeft !== null) {
     if (daysLeft <= cfg.criticalDays) {
       return {
@@ -94,7 +93,6 @@ function evaluateSeverity(
     };
   }
 
-  // 💤 NO SALES FALLBACK
   return {
     severity: "OK",
     reason: "No recent sales and stock above minimum threshold",
@@ -103,74 +101,55 @@ function evaluateSeverity(
   };
 }
 
-
 export async function GET(req: NextRequest) {
-  await connect();
+  try {
+    const authResult = await requireAuthenticatedBusiness(
+      req.nextUrl.searchParams.get("email")
+    );
+    if (!authResult.ok) return authResult.response;
+    const { email } = authResult;
 
-  const email = req.nextUrl.searchParams.get("email");
-  if (!email) {
-    return NextResponse.json({ error: "Email required" }, { status: 400 });
-  }
+    await connect();
 
-  /* 📅 Last 30 days */
-  const fromDate = new Date();
-  fromDate.setDate(fromDate.getDate() - DAYS_WINDOW);
+    const fromDate = new Date();
+    fromDate.setDate(fromDate.getDate() - DAYS_WINDOW);
 
-  /* 1️⃣ Current stock (Using Products model now) */
-  const products = await Products.find({ email }).lean();
+    const [products, salesAgg] = await Promise.all([
+      Products.find(
+        { email },
+        { name: 1, unit: 1, productType: 1, quantity: 1, recipe: 1, lowStockConfig: 1 }
+      ).lean(),
+      LedgerEntry.aggregate<{ _id: { itemName: string; unit: string }; soldQty: number }>([
+        {
+          $match: {
+            email,
+            voucherType: "Sale",
+            isReversal: false,
+            date: { $gte: fromDate },
+          },
+        },
+        {
+          $group: {
+            _id: { itemName: "$itemName", unit: "$unit" },
+            soldQty: { $sum: { $ifNull: ["$creditQty", 0] } },
+          },
+        },
+      ]),
+    ]);
 
-  /* 2️⃣ Sales in last 30 days */
-  const sales = await LedgerEntry.find(
-    {
-      email,
-      voucherType: "Sale",
-      isReversal: false,
-      date: { $gte: fromDate },
-    },
-    { itemName: 1, unit: 1, creditQty: 1 }
-  ).lean();
-
-  /* 3️⃣ Build sales map */
-  const salesMap = new Map<string, number>();
-
-  for (const s of sales) {
-    const key = `${s.itemName}|${s.unit}`;
-    salesMap.set(key, (salesMap.get(key) || 0) + (s.creditQty || 0));
-  }
-
-  /* 4️⃣ Build alerts */
-  const alerts: any[] = [];
-  const explanations: any[] = [];
-
-  for (const p of products) {
-    const key = `${p.name}|${p.unit}`;
-
-    // Compute quantity correctly for composite products
-    const qty =
-      p.productType === "composite"
-        ? await calculateCompositeStock(p, null)
-        : p.quantity;
-
-    if (qty <= 0 && p.productType !== "composite") {
-      // Evaluate 0 stock items immediately as critical if they are simple products
-      alerts.push({
-        product: p.name,
-        unit: p.unit,
-        quantity: 0,
-        avgDailySales: 0,
-        daysLeft: 0,
-        severity: "CRITICAL",
-        reason: "Out of stock",
-        status: "Out of Stock",
-      });
-      continue;
+    const qtyMap = new Map<string, number>();
+    for (const p of products) {
+      qtyMap.set(String(p._id), p.quantity ?? 0);
     }
 
+    const salesMap = new Map<string, number>();
+    for (const s of salesAgg) {
+      salesMap.set(`${s._id.itemName}|${s._id.unit}`, s.soldQty || 0);
+    }
 
-    const soldQty = salesMap.get(key) || 0;
-    const avgDailySales = soldQty / DAYS_WINDOW;
+    const alerts: Record<string, unknown>[] = [];
+    const explanations: Record<string, unknown>[] = [];
 
-    // Default config fallback
     const defaults = {
       minQty: 5,
       warningQty: 10,
@@ -179,41 +158,67 @@ export async function GET(req: NextRequest) {
       lowDays: 14,
     };
 
-    const cfg = { ...defaults, ...(p.lowStockConfig || {}) };
+    for (const p of products) {
+      const key = `${p.name}|${p.unit}`;
+      const qty =
+        p.productType === "composite"
+          ? calculateCompositeStockFromMap(p, qtyMap)
+          : p.quantity ?? 0;
 
-    const result = evaluateSeverity(qty, avgDailySales, cfg);
+      if (qty <= 0 && p.productType !== "composite") {
+        alerts.push({
+          product: p.name,
+          unit: p.unit,
+          quantity: 0,
+          avgDailySales: 0,
+          daysLeft: 0,
+          severity: "CRITICAL",
+          reason: "Out of stock",
+          status: "Out of Stock",
+        });
+        continue;
+      }
 
-    if (result.severity === "OK") {
-      explanations.push({
+      const soldQty = salesMap.get(key) || 0;
+      const avgDailySales = soldQty / DAYS_WINDOW;
+      const cfg = { ...defaults, ...(p.lowStockConfig || {}) };
+
+      const result = evaluateSeverity(qty, avgDailySales, cfg);
+
+      if (result.severity === "OK") {
+        explanations.push({
+          product: p.name,
+          unit: p.unit,
+          message: result.reason,
+          quantity: qty,
+          avgDailySales: Number(avgDailySales.toFixed(2)),
+          daysLeft: result.daysLeft,
+          status: result.status,
+        });
+        continue;
+      }
+
+      alerts.push({
         product: p.name,
         unit: p.unit,
-        message: result.reason,
         quantity: qty,
         avgDailySales: Number(avgDailySales.toFixed(2)),
         daysLeft: result.daysLeft,
+        severity: result.severity,
+        reason: result.reason,
         status: result.status,
       });
-      continue;
     }
 
-    alerts.push({
-      product: p.name,
-      unit: p.unit,
-      quantity: qty,
-      avgDailySales: Number(avgDailySales.toFixed(2)),
-      daysLeft: result.daysLeft,
-      severity: result.severity,
-      reason: result.reason,
-      status: result.status,
+    return NextResponse.json({
+      alerts: {
+        count: alerts.length,
+        products: alerts,
+      },
+      noAlerts: explanations,
     });
+  } catch (err) {
+    console.error("Low stock API error:", err);
+    return NextResponse.json({ error: "Failed to compute low stock" }, { status: 500 });
   }
-
-  return NextResponse.json({
-    alerts: {
-      count: alerts.length,
-      products: alerts,
-    },
-    noAlerts: explanations,
-  });
-
 }

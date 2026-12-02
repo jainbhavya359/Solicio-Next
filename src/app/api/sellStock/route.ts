@@ -1,4 +1,5 @@
 import connect from "@/src/dbConfig/dbConnection";
+import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
 import { withTelemetry } from "@/src/utils/withTelemetry";
 import mongoose from "mongoose";
 import { NextRequest, NextResponse } from "next/server";
@@ -14,35 +15,59 @@ import { Party } from "@/src/models/PartyModel";
 import { Payment } from "@/src/models/PaymentModel";
 
 import { calculateCompositeStock } from "@/src/utils/compositeStock";
-import { calculateFIFO } from "@/src/utils/fifo";
+import { calculateFIFO, FIFOBreakup, FIFOUpdate } from "@/src/utils/fifo";
 import { generateVoucherNo } from "@/src/utils/voucher";
 import { computeGST } from "@/src/utils/gst";
+import { mulMoney, roundMoney } from "@/src/utils/money";
 
 export const POST = withTelemetry(async function POST(req: NextRequest) {
   await connect();
-  await Payment.createCollection().catch(() => { }); // Ensure collection exists before transaction
+  await Payment.createCollection().catch(() => {});
   const session = await mongoose.startSession();
-  session.startTransaction();
 
   try {
-    const { email, transaction, product, party, meta } = await req.json();
+    const body = await req.json();
+    const { transaction, product, party, meta } = body;
+    const idempotencyKey =
+      req.headers.get("x-idempotency-key") || body.idempotencyKey || null;
+
+    const authResult = await requireAuthenticatedBusiness(body?.email);
+    if (!authResult.ok) return authResult.response;
+    const { email } = authResult;
 
     if (
-      !email ||
       !transaction?.date ||
       !product?.name ||
       !product?.unit ||
       !product?.quantity ||
-      product.rate == null
+      product.quantity <= 0 ||
+      product.rate == null ||
+      product.rate < 0
     ) {
-      throw new Error("INVALID_PAYLOAD");
+      return NextResponse.json({ error: "INVALID_PAYLOAD" }, { status: 400 });
     }
 
-    const txDate = new Date(transaction.date);
-    const soldQty = product.quantity;
-    const amount = soldQty * product.rate;
+    if (idempotencyKey) {
+      const existing = await LedgerEntry.findOne(
+        { email, idempotencyKey },
+        { voucherNo: 1 }
+      ).lean();
+      if (existing) {
+        return NextResponse.json({
+          success: true,
+          voucherNo: existing.voucherNo,
+          idempotentReplay: true,
+        });
+      }
+    }
 
-    /* 🔢 Voucher */
+    session.startTransaction();
+
+    const txDate = new Date(transaction.date);
+    const soldQty = Number(product.quantity);
+    const rate = Number(product.rate);
+    const amount = mulMoney(soldQty, rate);
+
     const voucherNo = await generateVoucherNo({
       email,
       series: "SAL",
@@ -50,31 +75,36 @@ export const POST = withTelemetry(async function POST(req: NextRequest) {
       session,
     });
 
-    /* 🏢 Company snapshot */
-    const company = await CompanyProfile.findOne({ email }).lean();
+    const [company, dbProduct] = await Promise.all([
+      CompanyProfile.findOne({ email }).lean(),
+      Products.findOne(
+        { email, name: product.name, unit: product.unit },
+        null,
+        { session }
+      ).lean(),
+    ]);
 
-    /* 🔍 Product */
-    const dbProduct = await Products.findOne(
-      { email, name: product.name, unit: product.unit },
-      null,
-      { session }
-    ).lean();
-
-    if (!dbProduct) throw new Error("PRODUCT_NOT_FOUND");
-
-    /* 🧩 Composite validation */
-    if (dbProduct.productType === "composite") {
-      const maxQty = await calculateCompositeStock(dbProduct, session);
-      if (soldQty > maxQty) throw new Error("INSUFFICIENT_INGREDIENT_STOCK");
+    if (!dbProduct) {
+      await session.abortTransaction();
+      return NextResponse.json({ error: "PRODUCT_NOT_FOUND" }, { status: 404 });
     }
 
-    /* 📦 FIFO / COGS / STOCK UPDATES */
+    if (dbProduct.productType === "composite") {
+      const maxQty = await calculateCompositeStock(dbProduct, session);
+      if (soldQty > maxQty) {
+        await session.abortTransaction();
+        return NextResponse.json(
+          { error: "INSUFFICIENT_INGREDIENT_STOCK" },
+          { status: 409 }
+        );
+      }
+    }
+
     let cogsTotal = 0;
-    let fifoBreakup: any[] = [];
-    let bulkUpdates: any[] = [];
+    let fifoBreakup: (FIFOBreakup & { parentIngredient?: string })[] = [];
+    let bulkUpdates: FIFOUpdate[] = [];
 
     if (dbProduct.productType === "composite") {
-      /* 🧩 Deduct from Ingredients */
       for (const item of dbProduct.recipe) {
         const neededQty = soldQty * item.qtyRequired;
 
@@ -92,7 +122,6 @@ export const POST = withTelemetry(async function POST(req: NextRequest) {
         const fifo = calculateFIFO(layers, neededQty);
         cogsTotal += fifo.cogs;
 
-        // Tag the breakup with ingredient info for better audit trail
         fifoBreakup.push(
           ...fifo.breakup.map((b) => ({
             ...b,
@@ -102,7 +131,6 @@ export const POST = withTelemetry(async function POST(req: NextRequest) {
 
         bulkUpdates.push(...fifo.updates);
 
-        // Decrease physical stock of the ingredient
         await Products.updateOne(
           { _id: item.productId, email },
           {
@@ -113,14 +141,12 @@ export const POST = withTelemetry(async function POST(req: NextRequest) {
         );
       }
 
-      // Update the composite product's sale metadata
       await Products.updateOne(
         { email, name: product.name, unit: product.unit },
         { $set: { lastSaleAt: txDate, lastMovedAt: txDate } },
         { session }
       );
     } else {
-      /* 💎 Simple Product Deduction */
       const layers = await StockLayer.find(
         {
           email,
@@ -147,14 +173,23 @@ export const POST = withTelemetry(async function POST(req: NextRequest) {
       );
     }
 
-    /* ⚡ Execute FIFO Layer Updates */
+    cogsTotal = roundMoney(cogsTotal);
+
     if (bulkUpdates.length > 0) {
       await StockLayer.bulkWrite(bulkUpdates, { session });
     }
 
-    /* 🧾 GST */
+    await TotalStock.findOneAndUpdate(
+      { email, name: product.name, unit: product.unit },
+      {
+        $inc: { quantity: -soldQty, price: -cogsTotal },
+        $set: { updatedAt: txDate },
+      },
+      { session }
+    );
+
     const gst = computeGST({
-      amount: soldQty * product.rate,
+      amount,
       rate: meta?.gstRate || 0,
       companyState: company?.state,
       companyGSTIN: company?.gstin,
@@ -162,101 +197,96 @@ export const POST = withTelemetry(async function POST(req: NextRequest) {
       partyGSTIN: party?.taxId,
     });
 
-
-    /* 📦 Stock history */
     await Stock.create(
-      [{
-        email,
-        name: product.name,
-        unit: product.unit,
-        quantity: soldQty,
-        price: product.rate,
-        date: txDate,
-        entryNo: voucherNo,
-        voucher: "Sale",
-      }],
-      { session }
-    );
-
-    /* 📒 Ledger */
-    await LedgerEntry.create(
-      [{
-        email,
-        date: txDate,
-        voucherType: "Sale",
-        voucherNo,
-
-        partyName: party?.name || "Cash",
-        partyType: "Customer",
-
-        itemName: product.name,
-        unit: product.unit,
-
-        debitQty: 0,
-        creditQty: soldQty,
-
-        rate: product.rate,
-        amount,
-        costAmount: cogsTotal,
-        fifoBreakup,
-        narration: meta?.notes || "",
-      }],
-      { session }
-    );
-
-    /* 📄 INVOICE DOCUMENT */
-    await Document.create(
-      [{
-        email,
-        type: "Invoice",
-        voucherNo,
-        date: txDate,
-
-        party: {
-          type: "Customer",
-          category: party.category,
-          name: party.name || "Cash",
-          taxId: party.taxId,
-          address: party.address,
-          state: party.state,
-          paymentTerms: party.paymentTerms,
-        },
-
-        company: {
-          name: company?.name,
-          gstin: company?.gstin,
-          state: company?.state,
-          address: company?.address,
-          logoUrl: company?.logoUrl,
-        },
-
-        item: {
+      [
+        {
+          email,
           name: product.name,
           unit: product.unit,
           quantity: soldQty,
-          rate: product.rate,
-          amount: soldQty * product.rate,
-          gstRate: meta?.gstRate || 0,
+          price: rate,
+          date: txDate,
+          entryNo: voucherNo,
+          voucher: "Sale",
         },
-
-        subtotal: soldQty * product.rate,
-        tax: gst.tax,
-        taxBreakup: gst.type === "NONE"
-          ? { type: "NONE" }
-          : {
-            type: gst.type,
-            ...gst.breakup,
-          },
-        total: gst.total,
-
-        sourceVoucher: "Sale",
-      }],
+      ],
       { session }
     );
 
-    /* 📇 Auto-create Party (Customer) & Handle Immediate Payments */
+    await LedgerEntry.create(
+      [
+        {
+          email,
+          date: txDate,
+          voucherType: "Sale",
+          voucherNo,
+          idempotencyKey,
+          partyName: party?.name || "Cash",
+          partyType: "Customer",
+          itemName: product.name,
+          unit: product.unit,
+          debitQty: 0,
+          creditQty: soldQty,
+          rate,
+          amount,
+          costAmount: cogsTotal,
+          fifoBreakup,
+          narration: meta?.notes || "",
+        },
+      ],
+      { session }
+    );
+
+    await Document.create(
+      [
+        {
+          email,
+          type: "Invoice",
+          voucherNo,
+          date: txDate,
+          party: {
+            type: "Customer",
+            category: party?.category || "Individual",
+            name: party?.name || "Cash",
+            taxId: party?.taxId,
+            address: party?.address,
+            state: party?.state,
+            paymentTerms: party?.paymentTerms,
+          },
+          company: {
+            name: company?.name,
+            gstin: company?.gstin,
+            state: company?.state,
+            address: company?.address,
+            logoUrl: company?.logoUrl,
+          },
+          item: {
+            name: product.name,
+            unit: product.unit,
+            quantity: soldQty,
+            rate,
+            amount,
+            gstRate: meta?.gstRate || 0,
+          },
+          subtotal: amount,
+          tax: gst.tax,
+          taxBreakup:
+            gst.type === "NONE"
+              ? { type: "NONE" }
+              : {
+                  type: gst.type,
+                  ...gst.breakup,
+                },
+          total: gst.total,
+          sourceVoucher: "Sale",
+        },
+      ],
+      { session }
+    );
+
     if (party?.name && party.name !== "Cash") {
       const isImmediate = party.paymentTerms === "IMMEDIATE";
+      const receivableDelta = isImmediate ? 0 : gst.total;
 
       await Party.findOneAndUpdate(
         { email, name: party.name },
@@ -272,27 +302,29 @@ export const POST = withTelemetry(async function POST(req: NextRequest) {
             paymentTerms: party.paymentTerms,
           },
           $inc: {
-            totalSales: amount,
-            ...(isImmediate ? { totalReceived: amount } : {})
+            totalSales: gst.total,
+            ...(isImmediate ? { totalReceived: gst.total } : {}),
+            outstandingBalance: receivableDelta,
           },
-          $set: { lastTransactionDate: txDate }
+          $set: { lastTransactionDate: txDate },
         },
         { upsert: true, session }
       );
 
-      // Auto-generate Payment History if terms are IMMEDIATE
       if (isImmediate) {
         await Payment.create(
-          [{
-            email,
-            partyName: party.name,
-            type: "RECEIVE", // Sale = Customer pays us
-            amount,
-            date: txDate,
-            notes: "Immediate settlement against Sale",
-            voucherNo: `PMT-${voucherNo}`,
-            sourceTransaction: voucherNo
-          }],
+          [
+            {
+              email,
+              partyName: party.name,
+              type: "RECEIVE",
+              amount: gst.total,
+              date: txDate,
+              notes: "Immediate settlement against Sale",
+              voucherNo: `PMT-${voucherNo}`,
+              sourceTransaction: voucherNo,
+            },
+          ],
           { session }
         );
       }
@@ -300,14 +332,18 @@ export const POST = withTelemetry(async function POST(req: NextRequest) {
 
     await session.commitTransaction();
     return NextResponse.json({ success: true, voucherNo });
-
-  } catch (err: any) {
+  } catch (err: unknown) {
     if (session.inTransaction()) await session.abortTransaction();
+    const mongoErr = err as { code?: number };
+    if (mongoErr?.code === 11000) {
+      return NextResponse.json(
+        { error: "Duplicate transaction detected" },
+        { status: 409 }
+      );
+    }
+    const message = err instanceof Error ? err.message : "Sale failed";
     console.error("Sale error:", err);
-    return NextResponse.json(
-      { error: err.message || "Sale failed" },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: message }, { status: 500 });
   } finally {
     session.endSession();
   }
@@ -316,17 +352,20 @@ export const POST = withTelemetry(async function POST(req: NextRequest) {
 export const GET = withTelemetry(async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
-    const email = searchParams.get("email");
+    const authResult = await requireAuthenticatedBusiness(searchParams.get("email"));
+    if (!authResult.ok) return authResult.response;
+    const { email } = authResult;
 
-    if (!email) {
-      return NextResponse.json({ error: "No email Found" }, { status: 400 });
-    }
+    await connect();
 
-    const Stocks = await Stock.find({ email, voucher: "Sale" }).sort({ date: -1, createdAt: -1 });
+    const stocks = await Stock.find({ email, voucher: "Sale" })
+      .sort({ date: -1, createdAt: -1 })
+      .limit(200)
+      .lean();
 
-    return NextResponse.json(Stocks);
+    return NextResponse.json(stocks);
   } catch (error) {
-    console.log("Error: ", error);
-    return NextResponse.json({ error: error }, { status: 500 });
+    console.error("SellStock GET error:", error);
+    return NextResponse.json({ error: "Failed to fetch sales" }, { status: 500 });
   }
 });

@@ -1,35 +1,49 @@
 import { NextRequest, NextResponse } from "next/server";
-
-async function fetchAlert(url: string) {
-  const res = await fetch(url, { cache: "no-store" });
-  return res.json();
-}
+import connect from "@/src/dbConfig/dbConnection";
+import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
+import {
+  AlertPayload,
+  computeHighMarginAlert,
+  computeReceivablesAlert,
+  computeSalesDropAlert,
+  computeStockStagnationAlert,
+} from "@/src/lib/alerts/engines";
 
 export async function GET(req: NextRequest) {
-  const { searchParams } = new URL(req.url);
-  const email = searchParams.get("email");
+  try {
+    const claimedEmail = req.nextUrl.searchParams.get("email");
+    const authResult = await requireAuthenticatedBusiness(claimedEmail);
+    if (!authResult.ok) return authResult.response;
+    const email = authResult.email;
 
-  if (!email) {
-    return NextResponse.json({ error: "Email required" }, { status: 400 });
+    await connect();
+
+    const settled = await Promise.allSettled([
+      computeStockStagnationAlert(email),
+      computeSalesDropAlert(email),
+      computeReceivablesAlert(email),
+      computeHighMarginAlert(email),
+    ]);
+
+    const alerts: AlertPayload[] = [];
+    for (const entry of settled) {
+      if (entry.status === "fulfilled" && entry.value?.triggered && entry.value.alert) {
+        alerts.push(entry.value.alert);
+      }
+    }
+
+    alerts.sort((a, b) => b.priority - a.priority);
+
+    return NextResponse.json({
+      count: alerts.length,
+      alerts,
+      todayLabel: "Today's Decisions",
+    });
+  } catch (err) {
+    console.error("Alerts summary error:", err);
+    return NextResponse.json(
+      { error: "Failed to compute alerts summary" },
+      { status: 500 }
+    );
   }
-
-  const base = req.nextUrl.origin;
-
-  const results = await Promise.all([
-    fetchAlert(`${base}/api/alerts/stock-stagnation?email=${email}`),
-    fetchAlert(`${base}/api/alerts/sales-drop?email=${email}`),
-    fetchAlert(`${base}/api/alerts/receivables?email=${email}`),
-    fetchAlert(`${base}/api/alerts/high-margin?email=${email}`),
-  ]);
-
-  const alerts = results
-    .filter(r => r.triggered && r.alert)
-    .map(r => r.alert)
-    .sort((a, b) => b.priority - a.priority);
-
-  return NextResponse.json({
-    count: alerts.length,
-    alerts,
-    todayLabel: "Today's Decisions",
-  });
 }

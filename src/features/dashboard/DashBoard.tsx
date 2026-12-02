@@ -1,36 +1,55 @@
 "use client";
 
-import React from "react";
-import { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import axios from "axios";
 import { motion, AnimatePresence, Variants } from "framer-motion";
-import { UserButton, useUser, SignOutButton, UserProfile } from "@clerk/nextjs";
+import { useUser, SignOutButton, UserProfile } from "@clerk/nextjs";
 
-// Existing components - keeping for functionality
 import { CreditGauge } from "../../components/Loan";
 import { useCreditStore } from "../../store/useCreditStore";
 import LedgerSearchBox from "../ledger/LedgerSearchBox";
-import StockReport from "../stock/StockReport";
-import LedgerEntries from "../ledger/LedgerEntries";
-import ProfitLossReport from "../stock/ProfitLossReport";
-import StockValuation from "../stock/StockValuation";
 import StockAlertSmart from "../Insights/StockAlert";
 import CashFlowWatch from "../Insights/CashFlow";
-import AlertsFeed from "../alerts/AlertsFeed";
-import License_Report from "../loan_licenses/License_Report";
 import BusinessHealthCard from "../health/BusinessHealthCard";
-import SlowMovingStockContainer from "../Insights/SlowMovingStockContainer";
-import { ActionSuggestionCard, ForecastSummaryCard, MarginTrendGraph, SalesTrendGraphCard, TopProductDonut } from "../Insights/SalesTrendInsightsCard";
+import {
+  ActionSuggestionCard,
+  ForecastSummaryCard,
+  MarginTrendGraph,
+  SalesTrendGraphCard,
+  TopProductDonut,
+} from "../Insights/SalesTrendInsightsCard";
 import KPICards from "./KPICards";
-import TopProductsCard from "../Insights/TopProductCard";
-import Purchase from "../stock/Purchase";
-import Sale from "../stock/Sale";
-import PartiesDirectory from "../parties/PartiesDirectory";
 import { Toaster } from "react-hot-toast";
-import { fetchDashboardData } from "@/src/lib/api/dashboard";
-import CompanyProfileForm from "./CompanyProfileForm";
-import StockHistory from "../stock/StockHistory";
-import SalesReport from "../stock/SalesReport";
+import {
+  fetchAlertsTabData,
+  fetchInventoryTabData,
+  fetchLedgerTabData,
+  fetchLoansTabData,
+  fetchOverviewDashboardData,
+  InventorySummaryPayload,
+  LowStockDataPayload,
+  OverviewDashboardResult,
+  SlowMovingDataPayload,
+} from "@/src/lib/api/dashboard";
+import { formatLocalDateYMD } from "@/src/utils/dates";
+import type { Loan } from "../loan_licenses/ActiveLoans";
+
+const StockReport = dynamic(() => import("../stock/StockReport"));
+const LedgerEntries = dynamic(() => import("../ledger/LedgerEntries"));
+const ProfitLossReport = dynamic(() => import("../stock/ProfitLossReport"));
+const StockValuation = dynamic(() => import("../stock/StockValuation"));
+const AlertsFeed = dynamic(() => import("../alerts/AlertsFeed"));
+const License_Report = dynamic(() => import("../loan_licenses/License_Report"));
+const SlowMovingStockContainer = dynamic(() => import("../Insights/SlowMovingStockContainer"));
+const TopProductsCard = dynamic(() => import("../Insights/TopProductCard"));
+const Purchase = dynamic(() => import("../stock/Purchase"));
+const Sale = dynamic(() => import("../stock/Sale"));
+const PartiesDirectory = dynamic(() => import("../parties/PartiesDirectory"));
+const CompanyProfileForm = dynamic(() => import("./CompanyProfileForm"));
+const StockHistory = dynamic(() => import("../stock/StockHistory"));
+const SalesReport = dynamic(() => import("../stock/SalesReport"));
+const ActiveLoans = dynamic(() => import("../loan_licenses/ActiveLoans"));
 
 
 // Icons as inline SVGs
@@ -122,10 +141,6 @@ const Icons = {
     </svg>
   ),
 };
-
-
-import ActiveLoans, { Loan } from "../loan_licenses/ActiveLoans";
-
 
 
 // Animation variants
@@ -235,57 +250,107 @@ function InventorySkeleton() {
 export default function Dashboard() {
   const { user } = useUser();
   const email = user?.primaryEmailAddress?.emailAddress;
-  const { score, show } = useCreditStore();
+  const { score } = useCreditStore();
 
   const [loans, setLoans] = useState<Loan[]>([]);
-  const [loadingLoans, setLoadingLoans] = useState(true);
+  const [loadingLoans, setLoadingLoans] = useState(false);
   const [activeSection, setActiveSection] = useState("overview");
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [newPurchase, setNewPurchase] = useState(false);
   const [newSale, setNewSale] = useState(false);
   const [reload, setReload] = useState(false);
   const [product, setProduct] = useState("");
-  const [searchQuery, setSearchQuery] = useState("");
 
-  // Date filters
+  // Date filters (local business date, no UTC shift)
   const [fromDate, setFromDate] = useState(() => {
     const d = new Date();
     d.setDate(d.getDate() - 7);
-    return d.toISOString().split("T")[0];
+    return formatLocalDateYMD(d);
   });
-  const [toDate, setToDate] = useState(() => {
-    return new Date().toISOString().split("T")[0];
-  });
+  const [toDate, setToDate] = useState(() => formatLocalDateYMD(new Date()));
 
-  const [dashboardData, setDashboardData] = useState<any>(null);
+  const [overviewData, setOverviewData] = useState<OverviewDashboardResult | null>(null);
   const [loadingDashboard, setLoadingDashboard] = useState(true);
+  const [overviewError, setOverviewError] = useState<string | null>(null);
 
+  const [lowStockData, setLowStockData] = useState<LowStockDataPayload | null>(null);
+  const [inventoryData, setInventoryData] = useState<InventorySummaryPayload | null>(null);
+  const [stockHistoryData, setStockHistoryData] = useState<Record<string, unknown>[] | null>(null);
+  const [slowMovingData, setSlowMovingData] = useState<SlowMovingDataPayload | null>(null);
 
-  const [data, setData] = useState<any | null>(null);
-  const [loadingInsights, setLoadingInsights] = useState(true);
-
+  const loadOverview = useCallback(
+    async (signal?: AbortSignal) => {
+      if (!email) return;
+      setLoadingDashboard(true);
+      setOverviewError(null);
+      try {
+        const res = await fetchOverviewDashboardData(email, fromDate, toDate, signal);
+        if (signal?.aborted) return;
+        setOverviewData(res);
+        if (res.inventory) setInventoryData(res.inventory);
+        if (res.errors.critical) {
+          setOverviewError(res.errors.critical);
+        }
+      } catch (err) {
+        if (axios.isCancel(err) || (err as Error)?.name === "AbortError") return;
+        console.error("Overview load error:", err);
+        setOverviewError("Unable to load dashboard data. Please try again.");
+      } finally {
+        if (!signal?.aborted) {
+          setLoadingDashboard(false);
+        }
+      }
+    },
+    [email, fromDate, toDate]
+  );
 
   useEffect(() => {
     if (!email) return;
+    const controller = new AbortController();
+    loadOverview(controller.signal);
+    return () => controller.abort();
+  }, [email, reload, fromDate, toDate, loadOverview]);
 
-    const load = async () => {
-      setLoadingDashboard(true);
+  // Lazy-load secondary tab data only when the tab is active
+  useEffect(() => {
+    if (!email) return;
+    const controller = new AbortController();
+
+    const loadTab = async () => {
       try {
-        const data = await fetchDashboardData(email, fromDate, toDate);
-        setDashboardData(data);
-        setLoans(data.loans);
-        setData(data.salesTrend7);
+        if (activeSection === "inventory") {
+          const res = await fetchInventoryTabData(email, controller.signal);
+          if (res.inventory.data) setInventoryData(res.inventory.data);
+          if (res.lowStock.data) setLowStockData(res.lowStock.data);
+        } else if (activeSection === "loans") {
+          setLoadingLoans(true);
+          const data = await fetchLoansTabData(email, controller.signal);
+          setLoans(data);
+        } else if (activeSection === "ledger") {
+          const data = await fetchLedgerTabData(email, controller.signal);
+          setStockHistoryData(data);
+        } else if (activeSection === "alerts") {
+          const data = await fetchAlertsTabData(email, controller.signal);
+          setSlowMovingData(data);
+        }
       } catch (err) {
-        console.error(err);
+        if (axios.isCancel(err)) return;
+        console.error(`Failed loading ${activeSection} tab data:`, err);
       } finally {
-        setLoadingDashboard(false);
-        setLoadingInsights(false);
-        setLoadingLoans(false);
+        if (activeSection === "loans" && !controller.signal.aborted) {
+          setLoadingLoans(false);
+        }
       }
     };
 
-    load();
-  }, [email, reload, fromDate, toDate]);
+    if (activeSection !== "overview") {
+      loadTab();
+    }
+
+    return () => controller.abort();
+  }, [email, activeSection, reload]);
+
+  const data = overviewData?.salesTrend7 ?? null;
 
 
   const scrollToSection = (id: string) => {
@@ -483,7 +548,7 @@ export default function Dashboard() {
             {/* OVERVIEW SECTION */}
             {activeSection === "overview" && (
               <section id="overview" className="w-full min-w-0 flex flex-col">
-                {(loadingDashboard || loadingInsights) ? (
+                {loadingDashboard ? (
                   <OverviewSkeleton />
                 ) : (
                   <motion.div
@@ -492,6 +557,17 @@ export default function Dashboard() {
                     animate="visible"
                     className="space-y-4 sm:space-y-6 w-full min-w-0"
                   >
+                    {overviewError && (
+                      <div className="flex items-center justify-between gap-4 bg-rose-50 border border-rose-200 text-rose-800 px-4 py-3 rounded-2xl">
+                        <span className="text-sm font-medium">{overviewError}</span>
+                        <button
+                          onClick={() => loadOverview()}
+                          className="px-3 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-bold hover:bg-rose-700 transition-colors"
+                        >
+                          Retry
+                        </button>
+                      </div>
+                    )}
                     {/* Date Filter Bar */}
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-4 rounded-2xl border border-stone-200 shadow-sm">
                       <div className="flex items-center gap-2">
@@ -525,8 +601,16 @@ export default function Dashboard() {
 
                     {/* Business Health & KPIs */}
                     <div className="space-y-4 sm:space-y-8">
-                      <KPICards data={dashboardData?.kpis} />
-                      {email && <BusinessHealthCard data={dashboardData?.healthSummary} />}
+                      <KPICards data={overviewData?.kpis} />
+                      {email && (
+                        overviewData?.errors.healthSummary ? (
+                          <div className="bg-amber-50 border border-amber-200 text-amber-800 px-4 py-3 rounded-2xl text-sm">
+                            Business health widget is temporarily unavailable.
+                          </div>
+                        ) : (
+                          <BusinessHealthCard data={overviewData?.healthSummary} />
+                        )
+                      )}
                     </div>
 
                     {/* Two Column Layout */}
@@ -536,7 +620,13 @@ export default function Dashboard() {
                       </motion.div>
 
                       <motion.div variants={fadeInUp} className="h-full min-w-0 w-full">
-                        <CashFlowWatch data={dashboardData?.cashFlow} />
+                        {overviewData?.errors.cashFlow ? (
+                          <div className="bg-amber-50 border border-amber-200 text-amber-800 px-4 py-3 rounded-2xl text-sm h-full flex items-center justify-center">
+                            Cash flow summary unavailable.
+                          </div>
+                        ) : (
+                          <CashFlowWatch data={overviewData?.cashFlow} />
+                        )}
                       </motion.div>
                     </div>
                     {/* Insights have already been loaded so render them directly */}
@@ -594,7 +684,7 @@ export default function Dashboard() {
                     <motion.div variants={fadeInUp} className="bg-white rounded-2xl border border-stone-200 p-4 sm:p-6 shadow-sm">
                       <StockReport
                         visible={true}
-                        data={dashboardData?.inventory}
+                        data={inventoryData ?? {}}
                         productSetter={setProduct}
                         saleSetter={setNewSale}
                         purchaseSetter={setNewPurchase}
@@ -628,7 +718,7 @@ export default function Dashboard() {
                       <TopProductsCard />
                     </motion.div>
                     <motion.div variants={fadeInUp} className="bg-white rounded-2xl border border-stone-200 p-4 sm:p-6 shadow-sm">
-                      <StockAlertSmart data={dashboardData?.lowStock} />
+                      <StockAlertSmart data={lowStockData} />
                     </motion.div>
                     <motion.div variants={fadeInUp} className="bg-white rounded-2xl border border-stone-200 p-4 sm:p-6 shadow-sm">
                       <StockValuation />
@@ -652,7 +742,7 @@ export default function Dashboard() {
                     <ProfitLossReport />
                   </motion.div>
                   <motion.div variants={fadeInUp} className="bg-white rounded-2xl border border-stone-200 p-4 sm:p-6 shadow-sm">
-                    <CashFlowWatch data={dashboardData?.cashFlow} />
+                    <CashFlowWatch data={overviewData?.cashFlow} />
                   </motion.div>
                 </motion.div>
               </section>
@@ -672,7 +762,13 @@ export default function Dashboard() {
                     <LedgerEntries />
                   </motion.div>
                   <motion.div variants={fadeInUp} className="bg-white rounded-2xl border border-stone-200 p-4 sm:p-6 shadow-sm">
-                    <StockHistory data={dashboardData?.stockHistory} />
+                    {stockHistoryData ? (
+                      <StockHistory data={stockHistoryData} />
+                    ) : (
+                      <div className="py-12 text-center text-xs font-bold text-slate-400 uppercase tracking-widest">
+                        Synchronizing Audit Logs...
+                      </div>
+                    )}
                   </motion.div>
                   <motion.div variants={fadeInUp} className="bg-white rounded-2xl border border-stone-200 p-4 sm:p-6 shadow-sm">
                     <SalesReport />
@@ -727,7 +823,7 @@ export default function Dashboard() {
                   className="space-y-4 sm:space-y-6"
                 >
                   <motion.div variants={fadeInUp} className="bg-white rounded-2xl border border-stone-200 p-4 sm:p-6 shadow-sm">
-                    <SlowMovingStockContainer data={dashboardData?.slowMoving} />
+                    <SlowMovingStockContainer data={slowMovingData} />
                   </motion.div>
                   <motion.div variants={fadeInUp} className="bg-white rounded-2xl border border-stone-200 p-4 sm:p-6 shadow-sm">
                     {email && <AlertsFeed email={email} />}

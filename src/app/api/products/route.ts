@@ -1,57 +1,73 @@
 import connect from "@/src/dbConfig/dbConnection";
 import { Products } from "@/src/models/ProductModel";
-import { calculateCompositeStock } from "@/src/utils/compositeStock";
+import { calculateCompositeStockFromMap } from "@/src/utils/compositeStock";
+import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
+import { roundMoney } from "@/src/utils/money";
 import { NextRequest, NextResponse } from "next/server";
 
 export async function GET(request: NextRequest) {
-  await connect();
-
   try {
     const { searchParams } = new URL(request.url);
-    const email = searchParams.get("email");
+    const claimedEmail = searchParams.get("email");
+    const authResult = await requireAuthenticatedBusiness(claimedEmail);
+    if (!authResult.ok) return authResult.response;
+    const email = authResult.email;
 
-    if (!email) {
-      return NextResponse.json({ error: "No email Found" }, { status: 400 });
-    }
+    await connect();
 
     const products = await Products.find({ email }).lean();
 
+    const qtyById = new Map<string, number>();
     for (const p of products) {
-      if (p.productType === "composite") {
-        p.availableQty = await calculateCompositeStock(p, null);
-      } else {
-        p.availableQty = p.quantity;
-      }
+      qtyById.set(String(p._id), Number(p.quantity || 0));
     }
 
-    return NextResponse.json(products);
+    const enriched = products.map((p) => {
+      const availableQty =
+        p.productType === "composite"
+          ? calculateCompositeStockFromMap(p, qtyById)
+          : Number(p.quantity || 0);
+      return {
+        ...p,
+        availableQty,
+      };
+    });
 
-
-    // const productList = await Products.find({email});
-
-    // return NextResponse.json({products: productList});
+    return NextResponse.json(enriched);
   } catch (error) {
-    console.log("Error: ", error);
-    return NextResponse.json({ error: error }, { status: 500 });
+    console.error("Products GET error:", error);
+    return NextResponse.json(
+      { error: "Failed to load products" },
+      { status: 500 }
+    );
   }
 }
 
 export async function POST(request: NextRequest) {
-  await connect();
-
   try {
-    const { email, name, unit, sellingPrice, gstRate } = await request.json();
+    const {
+      email: claimedEmail,
+      name,
+      unit,
+      sellingPrice,
+      gstRate,
+    } = await request.json();
 
-    if (!email || !name || !unit) {
+    const authResult = await requireAuthenticatedBusiness(claimedEmail);
+    if (!authResult.ok) return authResult.response;
+    const email = authResult.email;
+
+    if (!name || !unit) {
       return NextResponse.json(
-        { error: "Email, name and unit are required" },
+        { error: "Name and unit are required" },
         { status: 400 }
       );
     }
 
-    const normalizedName = name.trim().toLowerCase();
+    await connect();
 
-    /* instead of first finding and then creating */
+    const normalizedName = String(name).trim().toLowerCase();
+
     const result = await Products.findOneAndUpdate(
       { email, name: normalizedName },
       {
@@ -60,8 +76,8 @@ export async function POST(request: NextRequest) {
           name: normalizedName,
           unit,
           quantity: 0,
-          sellingPrice: sellingPrice || 0,
-          gstRate: gstRate || 0,
+          sellingPrice: roundMoney(Number(sellingPrice || 0)),
+          gstRate: Number(gstRate || 0),
           purchasePrice: 0,
         },
       },
@@ -72,7 +88,6 @@ export async function POST(request: NextRequest) {
       }
     );
 
-    // If product already existed
     if (!result.lastErrorObject?.upserted) {
       const existingProduct = result.value;
       if (existingProduct && existingProduct.unit !== unit) {
@@ -95,10 +110,13 @@ export async function POST(request: NextRequest) {
       message: "Product added",
       product: result.value,
     });
-
-  } catch (error: any) {
-    // Duplicate key error (extra safety)
-    if (error.code === 11000) {
+  } catch (error: unknown) {
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      (error as { code?: number }).code === 11000
+    ) {
       return NextResponse.json(
         { error: "Product already exists" },
         { status: 409 }
@@ -114,30 +132,40 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PUT(request: NextRequest) {
-  await connect();
-
   try {
-    const { _id, email, name, sellingPrice, gstRate } = await request.json();
+    const {
+      _id,
+      email: claimedEmail,
+      name,
+      sellingPrice,
+      gstRate,
+    } = await request.json();
 
-    if (!_id || !email) {
+    const authResult = await requireAuthenticatedBusiness(claimedEmail);
+    if (!authResult.ok) return authResult.response;
+    const email = authResult.email;
+
+    if (!_id) {
       return NextResponse.json(
-        { error: "Product ID and Email are required" },
+        { error: "Product ID is required" },
         { status: 400 }
       );
     }
 
-    const updateFields: Record<string, any> = {
-      sellingPrice: sellingPrice ?? 0,
-      gstRate: gstRate ?? 0,
+    await connect();
+
+    const updateFields: {
+      sellingPrice: number;
+      gstRate: number;
+      name?: string;
+    } = {
+      sellingPrice: roundMoney(Number(sellingPrice ?? 0)),
+      gstRate: Number(gstRate ?? 0),
     };
 
-    if (name && name.trim()) {
+    if (typeof name === "string" && name.trim()) {
       updateFields.name = name.trim().toLowerCase();
     }
-
-    // NOTE: unit is not updated — it is immutable in the schema.
-    // Attempting to $set an immutable field causes Mongoose to
-    // throw and abort the entire update.
 
     const updatedProduct = await Products.findOneAndUpdate(
       { _id, email },
@@ -164,24 +192,27 @@ export async function PUT(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  await connect();
-
   try {
     const { searchParams } = new URL(request.url);
-    const email = searchParams.get("email");
+    const claimedEmail = searchParams.get("email");
     const name = searchParams.get("name");
     const unit = searchParams.get("unit");
 
-    if (!email || !name || !unit) {
+    const authResult = await requireAuthenticatedBusiness(claimedEmail);
+    if (!authResult.ok) return authResult.response;
+    const email = authResult.email;
+
+    if (!name || !unit) {
       return NextResponse.json(
-        { error: "Email, name, and unit are required" },
+        { error: "Name and unit are required" },
         { status: 400 }
       );
     }
 
+    await connect();
+
     const normalizedName = name.trim().toLowerCase();
 
-    // 1. Check if product exists and check quantity
     const product = await Products.findOne({ email, name: normalizedName, unit });
 
     if (!product) {
@@ -195,27 +226,26 @@ export async function DELETE(request: NextRequest) {
       );
     }
 
-    // 2. Check if product is used in any composite product's recipe
     const dependency = await Products.findOne({
       email,
-      "recipe.productId": product._id
-    });
+      "recipe.productId": product._id,
+    }).lean();
 
     if (dependency) {
       return NextResponse.json(
-        { error: `Cannot delete. Product is an ingredient in composite product: ${dependency.name}` },
+        {
+          error: `Cannot delete. Product is an ingredient in composite product: ${dependency.name}`,
+        },
         { status: 400 }
       );
     }
 
-    // 3. Perform deletion
-    await Products.deleteOne({ _id: product._id });
+    await Products.deleteOne({ _id: product._id, email });
 
     return NextResponse.json({
       success: true,
       message: "Strategic asset decommissioned successfully",
     });
-
   } catch (error) {
     console.error("Product delete error:", error);
     return NextResponse.json(
@@ -224,4 +254,3 @@ export async function DELETE(request: NextRequest) {
     );
   }
 }
-

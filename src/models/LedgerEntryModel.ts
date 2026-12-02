@@ -15,7 +15,11 @@ const LedgerEntrySchema = new Schema(
     voucherNo: {
       type: String,
       required: true,
-      unique: true, // ✅ correct place for uniqueness
+    },
+
+    idempotencyKey: {
+      type: String,
+      default: null,
     },
 
     partyName: {
@@ -112,8 +116,26 @@ LedgerEntrySchema.index(
   }
 );
 
-LedgerEntrySchema.index({ email: 1, date: 1 });
-LedgerEntrySchema.index({ voucherType: 1 });
+/**
+ * 5️⃣ Tenant-scoped voucher uniqueness (CRITICAL for multi-tenant isolation)
+ */
+LedgerEntrySchema.index(
+  { email: 1, voucherNo: 1 },
+  { unique: true }
+);
+
+/**
+ * 6️⃣ Idempotent voucher creation per business
+ */
+LedgerEntrySchema.index(
+  { email: 1, idempotencyKey: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      idempotencyKey: { $type: "string" },
+    },
+  }
+);
 
 
 export const LedgerEntry =

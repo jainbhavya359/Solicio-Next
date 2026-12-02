@@ -1,8 +1,8 @@
-import axios from "axios";
-
-function iso(d: Date) {
-  return d.toISOString().slice(0, 10);
-}
+import axios, { AxiosRequestConfig } from "axios";
+import { formatLocalDateYMD } from "@/src/utils/dates";
+import type { CashFlowData } from "@/src/features/Insights/CashFlow";
+import type { BusinessHealthData } from "@/src/features/health/BusinessHealthCard";
+import type { SlowMovingItem } from "@/src/features/Insights/SlowMovingStockView";
 
 function percentChange(current: number, previous: number) {
   if (previous === 0 && current === 0) return 0;
@@ -10,99 +10,244 @@ function percentChange(current: number, previous: number) {
   return Number((((current - previous) / previous) * 100).toFixed(1));
 }
 
-export async function fetchDashboardData(email: string, from?: string, to?: string) {
+export interface DashboardKPIs {
+  revenue: { value: number; pct: number };
+  profit: { value: number; pct: number };
+  inventory: { value: number; pct: number };
+  orders: { value: number; pct: number };
+}
+
+export interface SalesTrendPayload {
+  summary?: {
+    totalSales?: number;
+    orderCount?: number;
+    [key: string]: unknown;
+  };
+  timeline?: Array<{ sales: number; [key: string]: unknown }>;
+  [key: string]: unknown;
+}
+
+export interface ProfitLossPayload {
+  summary?: {
+    netProfit?: number;
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+}
+
+export interface InventoryItemBreakdown {
+  product: string;
+  unit: string;
+  price: number;
+  quantity: number;
+  stockValue: number;
+  daysSinceLastSale: number | null;
+  category: "fast" | "warning" | "slow" | "dead" | "never-sold";
+}
+
+export interface InventorySummaryPayload {
+  summary?: {
+    totalStockValue: number;
+    productCount: number;
+    totalQuantity: number;
+    slowStockPct: number;
+  };
+  breakdown?: InventoryItemBreakdown[];
+}
+
+export interface LowStockDataPayload {
+  alerts: {
+    count: number;
+    products: Array<{
+      product: string;
+      unit: string;
+      quantity: number;
+      avgDailySales: number;
+      daysLeft: number | null;
+      severity: "CRITICAL" | "MEDIUM" | "LOW";
+      reason: string;
+      status: string;
+    }>;
+  };
+  noAlerts: Array<{ product: string; unit: string; message: string }>;
+}
+
+export interface SlowMovingDataPayload {
+  slowMoving: SlowMovingItem[];
+  slowMovingCount: number;
+  slowStockValue: number;
+}
+
+export interface OverviewDashboardResult {
+  salesTrend7: SalesTrendPayload | null;
+  salesTrend14: SalesTrendPayload | null;
+  kpis: DashboardKPIs | null;
+  cashFlow: CashFlowData | null;
+  healthSummary: BusinessHealthData | null;
+  inventory: InventorySummaryPayload | null;
+  errors: {
+    critical?: string;
+    cashFlow?: string;
+    healthSummary?: string;
+    inventory?: string;
+  };
+}
+
+function settledValue<T>(
+  result: PromiseSettledResult<{ data: T }>
+): { data: T | null; error?: string } {
+  if (result.status === "fulfilled") {
+    return { data: result.value.data };
+  }
+  if (axios.isCancel(result.reason)) {
+    throw result.reason;
+  }
+  const msg =
+    result.reason instanceof Error
+      ? result.reason.message
+      : "Request failed";
+  return { data: null, error: msg };
+}
+
+/**
+ * Fetches critical-path Overview data in parallel with partial-failure resilience.
+ * Secondary tab data (loans, stock history, low-stock, slow-moving) is fetched on demand.
+ */
+export async function fetchOverviewDashboardData(
+  email: string,
+  from?: string,
+  to?: string,
+  signal?: AbortSignal
+): Promise<OverviewDashboardResult> {
   const now = new Date();
+  const defaultStart = new Date(now);
+  defaultStart.setDate(now.getDate() - 7);
 
-  // If dates are provided, use them; otherwise default to last 7 days
-  const startDate = from ? new Date(from) : new Date();
-  if (!from) startDate.setDate(now.getDate() - 7);
+  const fromStr = from || formatLocalDateYMD(defaultStart);
+  const toStr = to || formatLocalDateYMD(now);
 
-  const endDate = to ? new Date(to) : now;
-
-  // For comparison periods (previous 7/14 days logic, or double the range)
-  const rangeMs = endDate.getTime() - startDate.getTime();
+  const startDate = new Date(`${fromStr}T00:00:00`);
+  const endDate = new Date(`${toStr}T00:00:00`);
+  const rangeMs = Math.max(86_400_000, endDate.getTime() - startDate.getTime() + 86_400_000);
+  const prevEndDate = new Date(startDate.getTime() - 86_400_000);
   const prevStartDate = new Date(startDate.getTime() - rangeMs);
-  const prevEndDate = new Date(startDate);
+
+  const prevFromStr = formatLocalDateYMD(prevStartDate);
+  const prevToStr = formatLocalDateYMD(prevEndDate);
+
+  const cfg = (params: Record<string, string>): AxiosRequestConfig => ({
+    params,
+    signal,
+  });
 
   const [
-    loans,
-    salesCurrent,
-    salesPrevious,
-    profitNow,
-    profitPrev,
-    inventoryNow,
-    cashFlow,
-    healthSummary,
-    lowStock,
-    slowMoving,
-    stockHistory,
-  ] = await Promise.all([
-    axios.get("/api/loans", { params: { email } }),
-    axios.get("/api/insights/sales-trend", {
-      params: { email, from: iso(startDate), to: iso(endDate) },
-    }),
-    axios.get("/api/insights/sales-trend", {
-      params: { email, from: iso(prevStartDate), to: iso(prevEndDate) },
-    }),
-    axios.get("/api/profit-loss", {
-      params: { email, from: iso(startDate), to: iso(endDate) },
-    }),
-    axios.get("/api/profit-loss", {
-      params: { email, from: iso(prevStartDate), to: iso(prevEndDate) },
-    }),
-    axios.get("/api/inventory", { params: { email } }),
-    axios.get("/api/cash-flow", { params: { email } }),
-    axios.get("/api/health/summary", { params: { email } }),
-    axios.get("/api/low-stock", { params: { email } }),
-    axios.get("/api/health/stock-movement", { params: { email } }),
-    axios.get("/api/stock", { params: { email } }),
+    salesCurrentRes,
+    salesPreviousRes,
+    profitNowRes,
+    profitPrevRes,
+    inventoryRes,
+    cashFlowRes,
+    healthSummaryRes,
+  ] = await Promise.allSettled([
+    axios.get<SalesTrendPayload>("/api/insights/sales-trend", cfg({ email, from: fromStr, to: toStr })),
+    axios.get<SalesTrendPayload>("/api/insights/sales-trend", cfg({ email, from: prevFromStr, to: prevToStr })),
+    axios.get<ProfitLossPayload>("/api/profit-loss", cfg({ email, from: fromStr, to: toStr })),
+    axios.get<ProfitLossPayload>("/api/profit-loss", cfg({ email, from: prevFromStr, to: prevToStr })),
+    axios.get<InventorySummaryPayload>("/api/inventory", cfg({ email })),
+    axios.get<CashFlowData>("/api/cash-flow", cfg({ email })),
+    axios.get<BusinessHealthData>("/api/health/summary", cfg({ email })),
   ]);
 
-  /* ---------------- KPI CALCULATIONS ---------------- */
+  const salesCurrent = settledValue<SalesTrendPayload>(salesCurrentRes);
+  const salesPrevious = settledValue<SalesTrendPayload>(salesPreviousRes);
+  const profitNow = settledValue<ProfitLossPayload>(profitNowRes);
+  const profitPrev = settledValue<ProfitLossPayload>(profitPrevRes);
+  const inventoryNow = settledValue<InventorySummaryPayload>(inventoryRes);
+  const cashFlow = settledValue<CashFlowData>(cashFlowRes);
+  const healthSummary = settledValue<BusinessHealthData>(healthSummaryRes);
 
-  const currentSales = salesCurrent.data.summary.totalSales;
-  const prevSales = salesPrevious.data.summary.totalSales;
+  const criticalError =
+    salesCurrent.error || profitNow.error
+      ? "Failed to load core financial metrics. Please retry."
+      : undefined;
 
-  const currentProfit = profitNow.data.summary.netProfit;
-  const prevProfit = profitPrev.data.summary.netProfit;
+  let kpis: DashboardKPIs | null = null;
+  if (!criticalError && salesCurrent.data && profitNow.data) {
+    const currentSales = salesCurrent.data.summary?.totalSales ?? 0;
+    const prevSales = salesPrevious.data?.summary?.totalSales ?? 0;
 
-  const currentOrders = salesCurrent.data.timeline.filter(
-    (d: any) => d.sales > 0
-  ).length;
+    const currentProfit = profitNow.data.summary?.netProfit ?? 0;
+    const prevProfit = profitPrev.data?.summary?.netProfit ?? 0;
 
-  const prevOrders = salesPrevious.data.timeline.filter(
-    (d: any) => d.sales > 0
-  ).length;
+    const currentOrders =
+      salesCurrent.data.summary?.orderCount ??
+      (salesCurrent.data.timeline || []).filter((d: { sales: number }) => d.sales > 0).length;
 
-  const kpis = {
-    revenue: {
-      value: currentSales,
-      pct: percentChange(currentSales, prevSales),
-    },
-    profit: {
-      value: currentProfit,
-      pct: percentChange(currentProfit, prevProfit),
-    },
-    inventory: {
-      value: inventoryNow.data.summary.totalQuantity,
-      pct: inventoryNow.data.summary.slowStockPct * -1,
-    },
-    orders: {
-      value: currentOrders,
-      pct: percentChange(currentOrders, prevOrders),
-    },
-  };
+    const prevOrders =
+      salesPrevious.data?.summary?.orderCount ??
+      (salesPrevious.data?.timeline || []).filter((d: { sales: number }) => d.sales > 0).length;
+
+    kpis = {
+      revenue: {
+        value: currentSales,
+        pct: percentChange(currentSales, prevSales),
+      },
+      profit: {
+        value: currentProfit,
+        pct: percentChange(currentProfit, prevProfit),
+      },
+      inventory: {
+        value: inventoryNow.data?.summary?.totalQuantity ?? 0,
+        pct: (inventoryNow.data?.summary?.slowStockPct ?? 0) * -1,
+      },
+      orders: {
+        value: currentOrders,
+        pct: percentChange(currentOrders, prevOrders),
+      },
+    };
+  }
 
   return {
-    loans: loans.data,
-    salesTrend7: salesCurrent.data, // Keeping key names for compatibility
+    salesTrend7: salesCurrent.data,
     salesTrend14: salesPrevious.data,
     kpis,
     cashFlow: cashFlow.data,
     healthSummary: healthSummary.data,
-    lowStock: lowStock.data,
-    slowMoving: slowMoving.data,
     inventory: inventoryNow.data,
-    stockHistory: stockHistory.data,
+    errors: {
+      critical: criticalError,
+      cashFlow: cashFlow.error,
+      healthSummary: healthSummary.error,
+      inventory: inventoryNow.error,
+    },
   };
+}
+
+export async function fetchInventoryTabData(email: string, signal?: AbortSignal) {
+  const [inventoryRes, lowStockRes] = await Promise.allSettled([
+    axios.get<InventorySummaryPayload>("/api/inventory", { params: { email }, signal }),
+    axios.get<LowStockDataPayload>("/api/low-stock", { params: { email }, signal }),
+  ]);
+  return {
+    inventory: settledValue<InventorySummaryPayload>(inventoryRes),
+    lowStock: settledValue<LowStockDataPayload>(lowStockRes),
+  };
+}
+
+export async function fetchLoansTabData(email: string, signal?: AbortSignal) {
+  const res = await axios.get("/api/loans", { params: { email }, signal });
+  return res.data;
+}
+
+export async function fetchLedgerTabData(email: string, signal?: AbortSignal) {
+  const res = await axios.get<Record<string, unknown>[]>("/api/stock", { params: { email }, signal });
+  return res.data;
+}
+
+export async function fetchAlertsTabData(email: string, signal?: AbortSignal) {
+  const res = await axios.get<SlowMovingDataPayload>("/api/health/stock-movement", {
+    params: { email },
+    signal,
+  });
+  return res.data;
 }

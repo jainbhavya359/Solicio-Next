@@ -1,13 +1,16 @@
 import connect from "@/src/dbConfig/dbConnection";
 import Loan from "@/src/models/LoanModel";
+import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
 import { NextRequest, NextResponse } from "next/server";
-
-connect();
 
 export async function DELETE(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const id = searchParams.get("id");
+    const claimedEmail = searchParams.get("email");
+
+    const authResult = await requireAuthenticatedBusiness(claimedEmail);
+    if (!authResult.ok) return authResult.response;
 
     if (!id) {
       return NextResponse.json(
@@ -16,7 +19,12 @@ export async function DELETE(request: NextRequest) {
       );
     }
 
-    const deletedLoan = await Loan.findByIdAndDelete(id);
+    await connect();
+
+    const deletedLoan = await Loan.findOneAndDelete({
+      _id: id,
+      email: authResult.email,
+    });
 
     if (!deletedLoan) {
       return NextResponse.json(

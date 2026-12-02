@@ -1,59 +1,71 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import axios from "axios";
 import { useUser } from "@clerk/nextjs";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion } from "framer-motion";
 import {
   FileText,
   Calendar,
-  ArrowRight,
   ShoppingBag,
   Archive,
   TrendingUp,
-  TrendingDown,
   DollarSign,
   BarChart3,
-  Search
+  Plus,
 } from "lucide-react";
 import ProfitLossWheel from "./ProfitLossWheel";
 import FinancialEntryModal from "./FinancialEntryModal";
-import { Plus } from "lucide-react";
+import { formatLocalDateYMD } from "@/src/utils/dates";
+import type { ProfitLossSummary } from "@/src/utils/profitLoss";
+import type { LucideIcon } from "lucide-react";
+
+interface ProfitLossResponse {
+  period: { from: string; to: string };
+  summary: ProfitLossSummary;
+}
 
 export default function ProfitLossReport() {
   const { user } = useUser();
   const email = user?.primaryEmailAddress?.emailAddress;
 
   const curr = new Date();
-  const firstDay = new Date(curr.getFullYear(), curr.getMonth(), 1).toISOString().split('T')[0];
-  const lastDay = new Date(curr.getFullYear(), curr.getMonth() + 1, 0).toISOString().split('T')[0];
+  const firstDay = formatLocalDateYMD(new Date(curr.getFullYear(), curr.getMonth(), 1));
+  const lastDay = formatLocalDateYMD(new Date(curr.getFullYear(), curr.getMonth() + 1, 0));
 
   const [from, setFrom] = useState(firstDay);
   const [to, setTo] = useState(lastDay);
-  const [data, setData] = useState<any>(null);
+  const [data, setData] = useState<ProfitLossResponse | null>(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [financialModalType, setFinancialModalType] = useState<"Expense" | "TaxPayment" | "StockWriteOff" | null>(null);
 
-  const load = async () => {
+  const load = useCallback(async (signal?: AbortSignal) => {
     if (!email) return;
     setLoading(true);
+    setError(null);
     try {
       const res = await axios.get("/api/profit-loss", {
-        params: { email, from, to, t: Date.now() },
+        params: { email, from, to },
+        signal,
       });
       setData(res.data);
     } catch (err) {
+      if (axios.isCancel(err)) return;
       console.error("Failed to load P&L", err);
+      setError("Failed to generate Profit & Loss statement.");
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
-  };
+  }, [email, from, to]);
 
   useEffect(() => {
-    load();
-  }, [email]);
+    const controller = new AbortController();
+    load(controller.signal);
+    return () => controller.abort();
+  }, [load]);
 
-  if (loading || !data) {
+  if (loading) {
     return (
       <div className="py-24 flex flex-col items-center justify-center">
         <div className="relative w-12 h-12">
@@ -61,6 +73,22 @@ export default function ProfitLossReport() {
           <div className="absolute inset-0 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin" />
         </div>
         <p className="mt-4 text-xs font-bold text-slate-400 uppercase tracking-widest">Generating Statement...</p>
+      </div>
+    );
+  }
+
+  if (error || !data) {
+    return (
+      <div className="py-16 flex flex-col items-center justify-center gap-4 text-center">
+        <p className="text-sm font-medium text-rose-600">
+          {error || "No Profit & Loss data available."}
+        </p>
+        <button
+          onClick={() => load()}
+          className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold uppercase tracking-wider hover:bg-slate-800 transition-colors"
+        >
+          Retry
+        </button>
       </div>
     );
   }
@@ -122,7 +150,7 @@ export default function ProfitLossReport() {
             </div>
           </div>
           <button
-            onClick={load}
+            onClick={() => load()}
             className="w-full sm:w-auto ml-0 sm:ml-2 h-9 sm:h-10 px-4 sm:px-6 rounded-lg sm:rounded-xl bg-slate-900 text-white text-[10px] sm:text-xs font-bold uppercase tracking-widest hover:bg-slate-800 transition-colors shadow-sm"
           >
             Update
@@ -221,7 +249,7 @@ function LedgerRow({
   bold?: boolean;
   subtle?: boolean;
   highlight?: "profit" | "net";
-  icon?: any;
+  icon?: LucideIcon;
   noBorder?: boolean;
   onAdd?: () => void;
 }) {

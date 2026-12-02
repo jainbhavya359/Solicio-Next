@@ -10,8 +10,7 @@ const StockLayerSchema = new Schema(
     sourceLedgerId: {
       type: Schema.Types.ObjectId,
       ref: "LedgerEntry",
-      required: true,
-      index: true, // 🔥 used during reversal restore
+      required: true, // unique index declared below
     },
 
     qtyIn: { type: Number, required: true },
@@ -55,6 +54,15 @@ StockLayerSchema.index(
   { sourceLedgerId: 1 },
   { unique: true }
 );
+
+/**
+ * 4️⃣ Stock valuation & as-of queries
+ */
+StockLayerSchema.index({
+  email: 1,
+  date: 1,
+  qtyRemaining: 1,
+});
 
 export const StockLayer =
   models.StockLayer || model("StockLayer", StockLayerSchema);

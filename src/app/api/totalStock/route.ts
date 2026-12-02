@@ -1,25 +1,22 @@
 import connect from "@/src/dbConfig/dbConnection";
 import { TotalStock } from "@/src/models/totalStockModel";
+import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
+import { roundMoney } from "@/src/utils/money";
 import { NextRequest, NextResponse } from "next/server";
 
-const DAY = 86400000;
+const DAY = 86_400_000;
 
 export async function GET(req: NextRequest) {
-  await connect();
-
   try {
     const { searchParams } = new URL(req.url);
-    const email = searchParams.get("email");
+    const claimedEmail = searchParams.get("email");
+    const authResult = await requireAuthenticatedBusiness(claimedEmail);
+    if (!authResult.ok) return authResult.response;
+    const email = authResult.email;
 
-    if (!email) {
-      return NextResponse.json(
-        { error: "Email required" },
-        { status: 400 }
-      );
-    }
+    await connect();
 
     const stocks = await TotalStock.find({ email }).lean();
-
     const now = Date.now();
 
     let totalStockValue = 0;
@@ -30,13 +27,13 @@ export async function GET(req: NextRequest) {
     let slow = 0;
     let dead = 0;
     let neverSold = 0;
-
     let slowValue = 0;
 
     const breakdown = stocks.map((s) => {
-      const value = s.quantity * s.price;
-      totalStockValue += value;
-      totalQuantity += s.quantity;
+      // TotalStock.price stores cumulative valuation at cost
+      const value = roundMoney(Math.max(0, s.price || 0));
+      totalStockValue = roundMoney(totalStockValue + value);
+      totalQuantity += s.quantity || 0;
 
       let daysSinceLastSale: number | null = null;
       let category:
@@ -47,8 +44,9 @@ export async function GET(req: NextRequest) {
         | "never-sold" = "never-sold";
 
       if (s.lastSaleAt) {
-        daysSinceLastSale = Math.floor(
-          (now - new Date(s.lastSaleAt).getTime()) / DAY
+        daysSinceLastSale = Math.max(
+          0,
+          Math.floor((now - new Date(s.lastSaleAt).getTime()) / DAY)
         );
 
         if (daysSinceLastSale <= 7) {
@@ -60,22 +58,22 @@ export async function GET(req: NextRequest) {
         } else if (daysSinceLastSale <= 30) {
           category = "slow";
           slow++;
-          slowValue += value;
+          slowValue = roundMoney(slowValue + value);
         } else {
           category = "dead";
           dead++;
-          slowValue += value;
+          slowValue = roundMoney(slowValue + value);
         }
       } else {
         neverSold++;
-        slowValue += value;
+        slowValue = roundMoney(slowValue + value);
       }
 
       return {
         product: s.name,
         unit: s.unit,
         quantity: s.quantity,
-        price: s.price,
+        price: s.quantity > 0 ? roundMoney(value / s.quantity) : 0,
         stockValue: value,
         daysSinceLastSale,
         category,
@@ -93,17 +91,14 @@ export async function GET(req: NextRequest) {
       .slice(0, 5);
 
     const risks: string[] = [];
-
     if (slowStockPct > 30) {
       risks.push(
         `${slowStockPct}% of inventory value is locked in slow or dead stock`
       );
     }
-
     if (neverSold > 0) {
       risks.push(`${neverSold} products have never been sold`);
     }
-
     if (productCount > 0 && fast === 0) {
       risks.push("No products have sold in the last 7 days");
     }
@@ -115,7 +110,6 @@ export async function GET(req: NextRequest) {
         totalStockValue,
         slowStockPct,
       },
-
       movement: {
         fast,
         warming,
@@ -123,18 +117,14 @@ export async function GET(req: NextRequest) {
         dead,
         neverSold,
       },
-
       distribution: {
         fast,
         warming,
         slow,
         dead,
       },
-
       topProducts,
-
       breakdown,
-
       risks,
     });
   } catch (error) {

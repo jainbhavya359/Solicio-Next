@@ -1,12 +1,12 @@
 import { ArrowRight, CheckCircle, AlertTriangle } from "lucide-react";
 
-interface CashFlowData {
+export interface CashFlowData {
   purchases: number;
   sales: number;
   period: string;
 }
 
-export default function CashFlowWatch({ data }: { data: CashFlowData }) {
+export default function CashFlowWatch({ data }: { data?: CashFlowData | null }) {
   if (!data) return null;
 
   const isHealthy = data.sales >= data.purchases;

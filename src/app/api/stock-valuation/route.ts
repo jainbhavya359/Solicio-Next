@@ -1,80 +1,84 @@
 import { NextRequest, NextResponse } from "next/server";
 import connect from "@/src/dbConfig/dbConnection";
 import { StockLayer } from "@/src/models/StockLayerModel";
+import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
+import { roundMoney } from "@/src/utils/money";
+import { buildHalfOpenDateRange } from "@/src/utils/dates";
 
 export async function GET(req: NextRequest) {
-  await connect();
+  try {
+    const { searchParams } = new URL(req.url);
+    const claimedEmail = searchParams.get("email");
+    const date = searchParams.get("date");
 
-  const { searchParams } = new URL(req.url);
-  const email = searchParams.get("email");
-  const date = searchParams.get("date");
+    const authResult = await requireAuthenticatedBusiness(claimedEmail);
+    if (!authResult.ok) return authResult.response;
+    const email = authResult.email;
 
-  if (!email || !date) {
+    if (!date) {
+      return NextResponse.json(
+        { error: "date is required" },
+        { status: 400 }
+      );
+    }
+
+    let asOfExclusive: Date;
+    try {
+      asOfExclusive = buildHalfOpenDateRange(date, date).endExclusive;
+    } catch {
+      return NextResponse.json({ error: "Invalid date format" }, { status: 400 });
+    }
+
+    await connect();
+
+    const layers = await StockLayer.find({
+      email,
+      date: { $lt: asOfExclusive },
+      qtyRemaining: { $gt: 0 },
+    })
+      .select("productName unit qtyRemaining rate")
+      .lean();
+
+    const map = new Map<
+      string,
+      { product: string; unit: string; quantity: number; totalValue: number }
+    >();
+
+    for (const l of layers) {
+      const key = `${l.productName}|${l.unit}`;
+      let entry = map.get(key);
+      if (!entry) {
+        entry = {
+          product: l.productName,
+          unit: l.unit,
+          quantity: 0,
+          totalValue: 0,
+        };
+        map.set(key, entry);
+      }
+
+      entry.quantity += l.qtyRemaining;
+      entry.totalValue += l.qtyRemaining * l.rate;
+    }
+
+    const result = Array.from(map.values()).map((p) => ({
+      product: p.product,
+      unit: p.unit,
+      quantity: p.quantity,
+      rate: p.quantity > 0 ? roundMoney(p.totalValue / p.quantity) : 0,
+      value: roundMoney(p.totalValue),
+    }));
+
+    return NextResponse.json({
+      asOf: date,
+      count: result.length,
+      items: result,
+    });
+  } catch (err) {
+    console.error("Stock valuation error:", err);
     return NextResponse.json(
-      { error: "email and date are required" },
-      { status: 400 }
+      { error: "Failed to calculate stock valuation" },
+      { status: 500 }
     );
   }
-
-  const asOfDate = new Date(date);
-
-  /* --------------------------------------------------
-     1️⃣ Fetch FIFO layers valid at date
-  -------------------------------------------------- */
-  const layers = await StockLayer.find({
-    email,
-    date: { $lte: asOfDate },
-    qtyRemaining: { $gt: 0 },
-  }).lean();
-
-  /* --------------------------------------------------
-     2️⃣ Aggregate by product + unit
-  -------------------------------------------------- */
-  const map = new Map<
-    string,
-    {
-      product: string;
-      unit: string;
-      quantity: number;
-      totalValue: number;
-    }
-  >();
-
-  for (const l of layers) {
-    const key = `${l.productName}|${l.unit}`;
-
-    if (!map.has(key)) {
-      map.set(key, {
-        product: l.productName,
-        unit: l.unit,
-        quantity: 0,
-        totalValue: 0,
-      });
-    }
-
-    const entry = map.get(key)!;
-
-    entry.quantity += l.qtyRemaining;
-    entry.totalValue += l.qtyRemaining * l.rate;
-  }
-
-  /* --------------------------------------------------
-     3️⃣ Finalize (derive rate)
-  -------------------------------------------------- */
-  const result = Array.from(map.values()).map(p => ({
-    product: p.product,
-    unit: p.unit,
-    quantity: p.quantity,
-    rate:
-      p.quantity > 0
-        ? Number((p.totalValue / p.quantity).toFixed(2))
-        : 0,
-    value: Number(p.totalValue.toFixed(2)),
-  }));
-
-  return NextResponse.json({
-    asOf: asOfDate.toISOString(),
-    count: result.length,
-    items: result,
-  });
 }
