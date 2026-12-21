@@ -1,6 +1,7 @@
 import connect from "@/src/dbConfig/dbConnection";
 import Loan from "@/src/models/LoanModel";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
+import { CACHE_KEYS, invalidateCache } from "@/src/lib/cache/redis";
 import { NextRequest, NextResponse } from "next/server";
 
 export async function DELETE(request: NextRequest) {
@@ -32,6 +33,8 @@ export async function DELETE(request: NextRequest) {
         { status: 404 }
       );
     }
+
+    await invalidateCache(CACHE_KEYS.loans(authResult.email));
 
     return NextResponse.json({
       message: "Loan deleted successfully",

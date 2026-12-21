@@ -2,6 +2,7 @@ import connect from "@/src/dbConfig/dbConnection";
 import { Products } from "@/src/models/ProductModel";
 import { calculateCompositeStockFromMap } from "@/src/utils/compositeStock";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
+import { CACHE_KEYS, CACHE_TTL, getOrSetCache, invalidateCache } from "@/src/lib/cache/redis";
 import { roundMoney } from "@/src/utils/money";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -13,27 +14,35 @@ export async function GET(request: NextRequest) {
     if (!authResult.ok) return authResult.response;
     const email = authResult.email;
 
-    await connect();
+    const { data: enriched, cacheStatus } = await getOrSetCache(
+      CACHE_KEYS.products(email),
+      CACHE_TTL.products,
+      async () => {
+        await connect();
 
-    const products = await Products.find({ email }).lean();
+        const products = await Products.find({ email }).lean();
 
-    const qtyById = new Map<string, number>();
-    for (const p of products) {
-      qtyById.set(String(p._id), Number(p.quantity || 0));
-    }
+        const qtyById = new Map<string, number>();
+        for (const p of products) {
+          qtyById.set(String(p._id), Number(p.quantity || 0));
+        }
 
-    const enriched = products.map((p) => {
-      const availableQty =
-        p.productType === "composite"
-          ? calculateCompositeStockFromMap(p, qtyById)
-          : Number(p.quantity || 0);
-      return {
-        ...p,
-        availableQty,
-      };
+        return products.map((p) => {
+          const availableQty =
+            p.productType === "composite"
+              ? calculateCompositeStockFromMap(p, qtyById)
+              : Number(p.quantity || 0);
+          return {
+            ...p,
+            availableQty,
+          };
+        });
+      }
+    );
+
+    return NextResponse.json(enriched, {
+      headers: { "X-Cache": cacheStatus },
     });
-
-    return NextResponse.json(enriched);
   } catch (error) {
     console.error("Products GET error:", error);
     return NextResponse.json(
@@ -104,6 +113,8 @@ export async function POST(request: NextRequest) {
         { status: 409 }
       );
     }
+
+    await invalidateCache(CACHE_KEYS.products(email), CACHE_KEYS.inventory(email));
 
     return NextResponse.json({
       success: true,
@@ -177,6 +188,8 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: "Product not found" }, { status: 404 });
     }
 
+    await invalidateCache(CACHE_KEYS.products(email), CACHE_KEYS.inventory(email));
+
     return NextResponse.json({
       success: true,
       message: "Product updated",
@@ -241,6 +254,7 @@ export async function DELETE(request: NextRequest) {
     }
 
     await Products.deleteOne({ _id: product._id, email });
+    await invalidateCache(CACHE_KEYS.products(email), CACHE_KEYS.inventory(email));
 
     return NextResponse.json({
       success: true,

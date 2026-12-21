@@ -1,5 +1,6 @@
 import connect from "@/src/dbConfig/dbConnection";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
+import { CACHE_KEYS, CACHE_TTL, getOrSetCache, invalidateCache } from "@/src/lib/cache/redis";
 import { Party } from "@/src/models/PartyModel";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -52,6 +53,8 @@ export async function POST(req: NextRequest) {
       creditLimit: payload.creditLimit,
     });
 
+    await invalidateCache(CACHE_KEYS.parties(email));
+
     return NextResponse.json({ success: true, party });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Failed to create party";
@@ -67,22 +70,34 @@ export async function GET(req: NextRequest) {
     if (!authResult.ok) return authResult.response;
     const { email } = authResult;
 
-    const search = searchParams.get("search");
-    await connect();
-
-    const query: Record<string, unknown> = { email };
+    const search = searchParams.get("search")?.trim();
 
     if (search) {
-      const safeSearch = escapeRegex(search.trim());
-      query.$or = [
-        { name: { $regex: safeSearch, $options: "i" } },
-        { gstin: { $regex: safeSearch, $options: "i" } },
-        { type: { $regex: safeSearch, $options: "i" } },
-      ];
+      await connect();
+      const safeSearch = escapeRegex(search);
+      const parties = await Party.find({
+        email,
+        $or: [
+          { name: { $regex: safeSearch, $options: "i" } },
+          { gstin: { $regex: safeSearch, $options: "i" } },
+          { type: { $regex: safeSearch, $options: "i" } },
+        ],
+      })
+        .sort({ updatedAt: -1 })
+        .lean();
+      return NextResponse.json(parties, { headers: { "X-Cache": "BYPASS" } });
     }
 
-    const parties = await Party.find(query).sort({ updatedAt: -1 }).lean();
-    return NextResponse.json(parties);
+    const { data: parties, cacheStatus } = await getOrSetCache(
+      CACHE_KEYS.parties(email),
+      CACHE_TTL.parties,
+      async () => {
+        await connect();
+        return Party.find({ email }).sort({ updatedAt: -1 }).lean();
+      }
+    );
+
+    return NextResponse.json(parties, { headers: { "X-Cache": cacheStatus } });
   } catch (error) {
     console.error("Fetch Parties Error:", error);
     return NextResponse.json(
@@ -143,6 +158,8 @@ export async function PUT(req: NextRequest) {
     if (!party) {
       return NextResponse.json({ error: "Party not found" }, { status: 404 });
     }
+
+    await invalidateCache(CACHE_KEYS.parties(email));
 
     return NextResponse.json({ success: true, party });
   } catch (error) {

@@ -1,6 +1,7 @@
 import connect from "@/src/dbConfig/dbConnection";
 import { CompanyProfile } from "@/src/models/CompanyProfileModel";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
+import { CACHE_KEYS, CACHE_TTL, getOrSetCache, invalidateCache } from "@/src/lib/cache/redis";
 import { NextRequest, NextResponse } from "next/server";
 
 export async function POST(req: NextRequest) {
@@ -37,6 +38,8 @@ export async function POST(req: NextRequest) {
       { upsert: true, returnDocument: "after" }
     );
 
+    await invalidateCache(CACHE_KEYS.companyProfile(email));
+
     return NextResponse.json({ success: true, profile });
   } catch (err) {
     console.error("Company profile update error:", err);
@@ -53,11 +56,19 @@ export async function GET(req: NextRequest) {
     const authResult = await requireAuthenticatedBusiness(claimedEmail);
     if (!authResult.ok) return authResult.response;
 
-    await connect();
-    const profile = await CompanyProfile.findOne({
-      email: authResult.email,
-    }).lean();
-    return NextResponse.json(profile || null);
+    const email = authResult.email;
+    const { data: profile, cacheStatus } = await getOrSetCache(
+      CACHE_KEYS.companyProfile(email),
+      CACHE_TTL.companyProfile,
+      async () => {
+        await connect();
+        return (await CompanyProfile.findOne({ email }).lean()) ?? null;
+      }
+    );
+
+    return NextResponse.json(profile, {
+      headers: { "X-Cache": cacheStatus },
+    });
   } catch (err) {
     console.error("Company profile GET error:", err);
     return NextResponse.json(

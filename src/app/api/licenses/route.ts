@@ -1,6 +1,7 @@
 import connect from "@/src/dbConfig/dbConnection";
 import License from "@/src/models/LicensesModel";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
+import { CACHE_KEYS, CACHE_TTL, getOrSetCache, invalidateCache } from "@/src/lib/cache/redis";
 import { NextRequest, NextResponse } from "next/server";
 
 export async function POST(req: NextRequest) {
@@ -31,6 +32,8 @@ export async function POST(req: NextRequest) {
       remarks: body.remarks,
     });
 
+    await invalidateCache(CACHE_KEYS.licenses(authResult.email));
+
     return NextResponse.json({
       success: true,
       license,
@@ -51,13 +54,17 @@ export async function GET(req: NextRequest) {
     const authResult = await requireAuthenticatedBusiness(claimedEmail);
     if (!authResult.ok) return authResult.response;
 
-    await connect();
+    const email = authResult.email;
+    const { data: licenses, cacheStatus } = await getOrSetCache(
+      CACHE_KEYS.licenses(email),
+      CACHE_TTL.licenses,
+      async () => {
+        await connect();
+        return License.find({ email }).sort({ expiryDate: 1 }).lean();
+      }
+    );
 
-    const licenses = await License.find({ email: authResult.email })
-      .sort({ expiryDate: 1 })
-      .lean();
-
-    return NextResponse.json(licenses);
+    return NextResponse.json(licenses, { headers: { "X-Cache": cacheStatus } });
   } catch (error) {
     console.error("Get licenses error:", error);
     return NextResponse.json(
@@ -96,6 +103,8 @@ export async function DELETE(req: NextRequest) {
         { status: 404 }
       );
     }
+
+    await invalidateCache(CACHE_KEYS.licenses(authResult.email));
 
     return NextResponse.json({
       success: true,

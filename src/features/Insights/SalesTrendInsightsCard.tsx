@@ -4,10 +4,12 @@ import { useEffect, useState } from "react";
 import {
   Area,
   AreaChart,
+  Bar,
+  BarChart,
   CartesianGrid,
   Cell,
+  ComposedChart,
   Line,
-  LineChart,
   Pie,
   PieChart,
   ResponsiveContainer,
@@ -112,6 +114,147 @@ const TOOLTIP_STYLE = {
 
 const DONUT_COLORS = ["#26543d", "#4f7f5e", "#7ea27c", "#b8cca0", "#b88a3d"];
 
+type ChartMode = "curve" | "bar";
+
+interface SalesChartPoint {
+  date: string;
+  sales?: number;
+  previousSales?: number;
+  prevDate?: string;
+  forecast?: number;
+}
+
+interface MarginChartPoint {
+  date: string;
+  margin: number;
+  previousMargin?: number;
+  prevDate?: string;
+}
+
+interface TooltipEntry<T> {
+  payload?: T;
+}
+
+function ChartTypeToggle({
+  mode,
+  onChange,
+  label,
+}: {
+  mode: ChartMode;
+  onChange: (next: ChartMode) => void;
+  label: string;
+}) {
+  return (
+    <div className={styles.tabGroup} role="group" aria-label={`${label} chart type`}>
+      <button
+        type="button"
+        className={styles.tabButton}
+        data-active={mode === "curve"}
+        aria-pressed={mode === "curve"}
+        onClick={() => onChange("curve")}
+        style={{ minHeight: 32, padding: "4px 11px", fontSize: "0.78rem" }}
+      >
+        <TrendingUp size={14} aria-hidden="true" />
+        Curve
+      </button>
+      <button
+        type="button"
+        className={styles.tabButton}
+        data-active={mode === "bar"}
+        aria-pressed={mode === "bar"}
+        onClick={() => onChange("bar")}
+        style={{ minHeight: 32, padding: "4px 11px", fontSize: "0.78rem" }}
+      >
+        <BarChart3 size={14} aria-hidden="true" />
+        Bar
+      </button>
+    </div>
+  );
+}
+
+function SalesTooltip({
+  active,
+  payload,
+}: {
+  active?: boolean;
+  payload?: TooltipEntry<SalesChartPoint>[];
+}) {
+  const point = payload?.[0]?.payload;
+  if (!active || !point) return null;
+
+  return (
+    <div style={TOOLTIP_STYLE}>
+      <p style={{ color: "var(--muted)", marginBottom: 6, fontWeight: 560 }}>{point.date}</p>
+      <div style={{ display: "grid", gap: 4, fontVariantNumeric: "tabular-nums" }}>
+        {point.sales !== undefined && (
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 14 }}>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "var(--ink)" }}>
+              <span className={styles.legendDot} style={{ marginRight: 0, background: "var(--brand)" }} />
+              Actual
+            </span>
+            <strong style={{ color: "var(--ink)" }}>₹{point.sales.toLocaleString("en-IN")}</strong>
+          </div>
+        )}
+        {point.previousSales !== undefined && (
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 14 }}>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "var(--muted)" }}>
+              <span className={styles.legendDot} style={{ marginRight: 0, background: "var(--warm-ink)" }} />
+              Previous{point.prevDate ? ` (${point.prevDate})` : ""}
+            </span>
+            <strong style={{ color: "var(--warm-ink)" }}>
+              ₹{point.previousSales.toLocaleString("en-IN")}
+            </strong>
+          </div>
+        )}
+        {point.forecast !== undefined && (
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 14 }}>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "var(--muted)" }}>
+              <span className={styles.legendDot} style={{ marginRight: 0, background: "var(--muted)", opacity: 0.65 }} />
+              Forecast
+            </span>
+            <strong style={{ color: "var(--ink)" }}>₹{point.forecast.toLocaleString("en-IN")}</strong>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function MarginTooltip({
+  active,
+  payload,
+}: {
+  active?: boolean;
+  payload?: TooltipEntry<MarginChartPoint>[];
+}) {
+  const point = payload?.[0]?.payload;
+  if (!active || !point) return null;
+
+  return (
+    <div style={TOOLTIP_STYLE}>
+      <p style={{ color: "var(--muted)", marginBottom: 6, fontWeight: 560 }}>{point.date}</p>
+      <div style={{ display: "grid", gap: 4, fontVariantNumeric: "tabular-nums" }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 14 }}>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "var(--ink)" }}>
+            <span className={styles.legendDot} style={{ marginRight: 0, background: "var(--brand)" }} />
+            Current
+          </span>
+          <strong style={{ color: "var(--ink)" }}>{point.margin.toFixed(1)}%</strong>
+        </div>
+        {point.previousMargin !== undefined && (
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 14 }}>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "var(--muted)" }}>
+              <span className={styles.legendDot} style={{ marginRight: 0, background: "var(--warm-ink)" }} />
+              Previous{point.prevDate ? ` (${point.prevDate})` : ""}
+            </span>
+            <strong style={{ color: "var(--warm-ink)" }}>{point.previousMargin.toFixed(1)}%</strong>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /* ------------------ SALES HEALTH CARDS ------------------ */
 export function SalesHealthCards({ data }: { data: SalesInsightData }) {
   const totalSales = useCountUp(data.summary?.totalSales ?? 0);
@@ -189,17 +332,33 @@ export function SalesHealthCards({ data }: { data: SalesInsightData }) {
 }
 
 /* ------------------ SALES TREND ------------------ */
-export function SalesTrendGraphCard({ data }: { data: SalesInsightData }) {
-  const chartData = (data.timeline ?? []).map((d) => ({
-    date: d.date.slice(5),
-    sales: d.sales,
-  }));
+export function SalesTrendGraphCard({
+  data,
+  previousData,
+}: {
+  data: SalesInsightData;
+  previousData?: SalesInsightData | null;
+}) {
+  const [chartMode, setChartMode] = useState<ChartMode>("curve");
 
-  const forecast = (data.forecast?.daily ?? []).map((d) => ({
+  const prevTimeline = previousData?.timeline ?? [];
+  const hasPrevious = prevTimeline.length > 0;
+
+  const actualPoints: SalesChartPoint[] = (data.timeline ?? []).map((d, i) => {
+    const prev = prevTimeline[i];
+    return {
+      date: d.date.slice(5),
+      sales: d.sales,
+      ...(prev ? { previousSales: prev.sales, prevDate: prev.date.slice(5) } : {}),
+    };
+  });
+
+  const forecastPoints: SalesChartPoint[] = (data.forecast?.daily ?? []).map((d) => ({
     date: d.date.slice(5),
     forecast: d.predictedSales,
   }));
 
+  const combinedData = [...actualPoints, ...forecastPoints];
   const totalForecast = data.forecast?.summary?.expectedTotalSales ?? 0;
   const horizonDays = data.forecast?.horizonDays ?? 0;
 
@@ -215,69 +374,150 @@ export function SalesTrendGraphCard({ data }: { data: SalesInsightData }) {
             <p className={styles.panelSubtitle}>
               Forecast: <strong style={{ color: "var(--ink)" }}>₹{totalForecast.toLocaleString("en-IN")}</strong>{" "}
               next {horizonDays} days
+              {hasPrevious ? " · compared with previous period" : ""}
             </p>
           </div>
         </div>
 
-        <div className={styles.legendRow}>
-          <span>
-            <span className={styles.legendDot} style={{ background: "var(--brand)" }} />
-            Actual
-          </span>
-          <span>
-            <span className={styles.legendDot} style={{ background: "var(--muted)", opacity: 0.65 }} />
-            Forecast
-          </span>
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 14 }}>
+          <div className={styles.legendRow}>
+            <span>
+              <span className={styles.legendDot} style={{ background: "var(--brand)" }} />
+              Actual
+            </span>
+            {hasPrevious && (
+              <span>
+                <span className={styles.legendDot} style={{ background: "var(--warm-ink)" }} />
+                Previous
+              </span>
+            )}
+            <span>
+              <span className={styles.legendDot} style={{ background: "var(--muted)", opacity: 0.65 }} />
+              Forecast
+            </span>
+          </div>
+
+          <ChartTypeToggle mode={chartMode} onChange={setChartMode} label="Sales trend" />
         </div>
       </div>
 
       <div className={styles.panelBody}>
         <div style={{ height: 300, width: "100%" }}>
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={[...chartData, ...forecast]} margin={{ top: 8, right: 16, bottom: 4, left: 0 }}>
-              <CartesianGrid stroke="var(--line)" strokeDasharray="4 4" vertical={false} />
-              <XAxis
-                dataKey="date"
-                axisLine={false}
-                tickLine={false}
-                tick={{ fontSize: 12, fill: "var(--muted)" }}
-                dy={8}
-              />
-              <YAxis
-                axisLine={false}
-                tickLine={false}
-                tick={{ fontSize: 12, fill: "var(--muted)" }}
-                tickFormatter={(value: number) => `₹${value >= 1000 ? `${(value / 1000).toFixed(0)}k` : value}`}
-              />
-              <Tooltip
-                contentStyle={TOOLTIP_STYLE}
-                itemStyle={{ color: "var(--ink)" }}
-                labelStyle={{ color: "var(--muted)", marginBottom: 4 }}
-                cursor={{ stroke: "var(--line)", strokeWidth: 1, strokeDasharray: "4 4" }}
-                formatter={(value: number | string | undefined) => [
-                  `₹${Number(value ?? 0).toLocaleString("en-IN")}`,
-                  "",
-                ]}
-              />
-              <Line
-                type="monotone"
-                dataKey="sales"
-                name="Actual"
-                stroke="var(--brand)"
-                strokeWidth={2.5}
-                dot={{ r: 3.5, fill: "var(--brand)", strokeWidth: 0 }}
-                activeDot={{ r: 5.5, fill: "var(--brand)", strokeWidth: 0 }}
-              />
-              <Line
-                type="monotone"
-                dataKey="forecast"
-                name="Forecast"
-                stroke="var(--muted)"
-                strokeWidth={2}
-                strokeDasharray="5 5"
-                dot={false}
-              />
-            </LineChart>
+            {chartMode === "curve" ? (
+              <ComposedChart data={combinedData} margin={{ top: 8, right: 16, bottom: 4, left: 0 }}>
+                <defs>
+                  <linearGradient id="solicioPrevSalesFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="var(--warm-ink)" stopOpacity={0.2} />
+                    <stop offset="95%" stopColor="var(--warm-ink)" stopOpacity={0.02} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid stroke="var(--line)" strokeDasharray="4 4" vertical={false} />
+                <XAxis
+                  dataKey="date"
+                  axisLine={false}
+                  tickLine={false}
+                  tick={{ fontSize: 12, fill: "var(--muted)" }}
+                  dy={8}
+                />
+                <YAxis
+                  axisLine={false}
+                  tickLine={false}
+                  tick={{ fontSize: 12, fill: "var(--muted)" }}
+                  tickFormatter={(value: number) => `₹${value >= 1000 ? `${(value / 1000).toFixed(0)}k` : value}`}
+                />
+                <Tooltip
+                  content={<SalesTooltip />}
+                  cursor={{ stroke: "var(--line)", strokeWidth: 1, strokeDasharray: "4 4" }}
+                />
+                {hasPrevious && (
+                  <Area
+                    type="monotone"
+                    dataKey="previousSales"
+                    name="Previous"
+                    stroke="var(--warm-ink)"
+                    strokeWidth={1.75}
+                    strokeOpacity={0.8}
+                    strokeDasharray="4 3"
+                    fill="url(#solicioPrevSalesFill)"
+                    fillOpacity={1}
+                    dot={{ r: 2.5, fill: "var(--warm-ink)", fillOpacity: 0.7, strokeWidth: 0 }}
+                    activeDot={{ r: 4.5, fill: "var(--warm-ink)", strokeWidth: 0 }}
+                  />
+                )}
+                <Line
+                  type="monotone"
+                  dataKey="sales"
+                  name="Actual"
+                  stroke="var(--brand)"
+                  strokeWidth={2.5}
+                  dot={{ r: 3.5, fill: "var(--brand)", strokeWidth: 0 }}
+                  activeDot={{ r: 5.5, fill: "var(--brand)", strokeWidth: 0 }}
+                />
+                <Line
+                  type="monotone"
+                  dataKey="forecast"
+                  name="Forecast"
+                  stroke="var(--muted)"
+                  strokeWidth={2}
+                  strokeDasharray="5 5"
+                  dot={false}
+                />
+              </ComposedChart>
+            ) : (
+              <BarChart
+                data={combinedData}
+                margin={{ top: 8, right: 16, bottom: 4, left: 0 }}
+                barCategoryGap="24%"
+                barGap={2}
+              >
+                <CartesianGrid stroke="var(--line)" strokeDasharray="4 4" vertical={false} />
+                <XAxis
+                  dataKey="date"
+                  axisLine={false}
+                  tickLine={false}
+                  tick={{ fontSize: 12, fill: "var(--muted)" }}
+                  dy={8}
+                />
+                <YAxis
+                  axisLine={false}
+                  tickLine={false}
+                  tick={{ fontSize: 12, fill: "var(--muted)" }}
+                  tickFormatter={(value: number) => `₹${value >= 1000 ? `${(value / 1000).toFixed(0)}k` : value}`}
+                />
+                <Tooltip
+                  content={<SalesTooltip />}
+                  cursor={{ fill: "var(--wash)", fillOpacity: 0.55 }}
+                />
+                {hasPrevious && (
+                  <Bar
+                    dataKey="previousSales"
+                    name="Previous"
+                    fill="var(--warm-ink)"
+                    fillOpacity={0.55}
+                    radius={[5, 5, 0, 0]}
+                    maxBarSize={28}
+                  />
+                )}
+                <Bar
+                  dataKey="sales"
+                  name="Actual"
+                  stackId="current"
+                  fill="var(--brand)"
+                  radius={[5, 5, 0, 0]}
+                  maxBarSize={28}
+                />
+                <Bar
+                  dataKey="forecast"
+                  name="Forecast"
+                  stackId="current"
+                  fill="var(--muted)"
+                  fillOpacity={0.45}
+                  radius={[5, 5, 0, 0]}
+                  maxBarSize={28}
+                />
+              </BarChart>
+            )}
           </ResponsiveContainer>
         </div>
       </div>
@@ -567,11 +807,33 @@ export function ActionSuggestionCard({ data }: { data: SalesInsightData }) {
 }
 
 /* ------------------ MARGIN TREND ------------------ */
-export function MarginTrendGraph({ data }: { data: SalesInsightData }) {
-  const chartData = (data.timeline ?? []).map((d) => ({
-    date: d.date.slice(5),
-    margin: d.sales > 0 ? ((d.profit ?? 0) / d.sales) * 100 : 0,
-  }));
+export function MarginTrendGraph({
+  data,
+  previousData,
+}: {
+  data: SalesInsightData;
+  previousData?: SalesInsightData | null;
+}) {
+  const [chartMode, setChartMode] = useState<ChartMode>("curve");
+
+  const prevTimeline = previousData?.timeline ?? [];
+  const hasPrevious = prevTimeline.length > 0;
+
+  const chartData: MarginChartPoint[] = (data.timeline ?? []).map((d, i) => {
+    const prev = prevTimeline[i];
+    const margin = d.sales > 0 ? ((d.profit ?? 0) / d.sales) * 100 : 0;
+    const previousMargin = prev
+      ? prev.sales > 0
+        ? ((prev.profit ?? 0) / prev.sales) * 100
+        : 0
+      : undefined;
+
+    return {
+      date: d.date.slice(5),
+      margin,
+      ...(prev ? { previousMargin, prevDate: prev.date.slice(5) } : {}),
+    };
+  });
 
   const currentMargin = data.profitability?.grossMargin ?? 0;
 
@@ -584,57 +846,134 @@ export function MarginTrendGraph({ data }: { data: SalesInsightData }) {
           </span>
           <div>
             <h3 className={styles.panelTitle}>Profit margin</h3>
-            <p className={styles.panelSubtitle}>Average across selected period</p>
+            <p className={styles.panelSubtitle}>
+              Average across selected period
+              {hasPrevious ? " · vs previous" : ""}
+            </p>
           </div>
         </div>
 
-        <strong className={styles.subCardScore} style={{ fontSize: "1.6rem" }}>
-          {currentMargin}%
-        </strong>
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 14 }}>
+          <ChartTypeToggle mode={chartMode} onChange={setChartMode} label="Profit margin" />
+          <strong className={styles.subCardScore} style={{ fontSize: "1.6rem" }}>
+            {currentMargin}%
+          </strong>
+        </div>
       </div>
 
-      <div className={styles.panelBody} style={{ flex: 1 }}>
+      <div className={styles.panelBody} style={{ flex: 1, display: "grid", gap: 10 }}>
+        {hasPrevious && (
+          <div className={styles.legendRow} style={{ justifyContent: "flex-end" }}>
+            <span>
+              <span className={styles.legendDot} style={{ background: "var(--brand)" }} />
+              Current
+            </span>
+            <span>
+              <span className={styles.legendDot} style={{ background: "var(--warm-ink)" }} />
+              Previous
+            </span>
+          </div>
+        )}
+
         <div style={{ height: 220, width: "100%" }}>
           <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={chartData} margin={{ top: 8, right: 12, bottom: 4, left: 0 }}>
-              <defs>
-                <linearGradient id="solicioMarginFill" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="var(--chart)" stopOpacity={0.35} />
-                  <stop offset="95%" stopColor="var(--chart)" stopOpacity={0.02} />
-                </linearGradient>
-              </defs>
-              <CartesianGrid strokeDasharray="4 4" vertical={false} stroke="var(--line)" />
-              <XAxis
-                dataKey="date"
-                axisLine={false}
-                tickLine={false}
-                tick={{ fill: "var(--muted)", fontSize: 12 }}
-                dy={8}
-              />
-              <YAxis
-                unit="%"
-                axisLine={false}
-                tickLine={false}
-                tick={{ fill: "var(--muted)", fontSize: 12 }}
-              />
-              <Tooltip
-                contentStyle={TOOLTIP_STYLE}
-                itemStyle={{ color: "var(--ink)" }}
-                labelStyle={{ color: "var(--muted)", marginBottom: 4 }}
-                formatter={(value: number | string | undefined) => [
-                  `${Number(value ?? 0).toFixed(1)}%`,
-                  "Margin",
-                ]}
-              />
-              <Area
-                type="monotone"
-                dataKey="margin"
-                stroke="var(--brand)"
-                strokeWidth={2.5}
-                fillOpacity={1}
-                fill="url(#solicioMarginFill)"
-              />
-            </AreaChart>
+            {chartMode === "curve" ? (
+              <AreaChart data={chartData} margin={{ top: 8, right: 12, bottom: 4, left: 0 }}>
+                <defs>
+                  <linearGradient id="solicioMarginFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="var(--chart)" stopOpacity={0.35} />
+                    <stop offset="95%" stopColor="var(--chart)" stopOpacity={0.02} />
+                  </linearGradient>
+                  <linearGradient id="solicioPrevMarginFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="var(--warm-ink)" stopOpacity={0.2} />
+                    <stop offset="95%" stopColor="var(--warm-ink)" stopOpacity={0.02} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="4 4" vertical={false} stroke="var(--line)" />
+                <XAxis
+                  dataKey="date"
+                  axisLine={false}
+                  tickLine={false}
+                  tick={{ fill: "var(--muted)", fontSize: 12 }}
+                  dy={8}
+                />
+                <YAxis
+                  unit="%"
+                  axisLine={false}
+                  tickLine={false}
+                  tick={{ fill: "var(--muted)", fontSize: 12 }}
+                />
+                <Tooltip
+                  content={<MarginTooltip />}
+                  cursor={{ stroke: "var(--line)", strokeWidth: 1, strokeDasharray: "4 4" }}
+                />
+                {hasPrevious && (
+                  <Area
+                    type="monotone"
+                    dataKey="previousMargin"
+                    name="Previous"
+                    stroke="var(--warm-ink)"
+                    strokeWidth={1.75}
+                    strokeOpacity={0.8}
+                    strokeDasharray="4 3"
+                    fillOpacity={1}
+                    fill="url(#solicioPrevMarginFill)"
+                  />
+                )}
+                <Area
+                  type="monotone"
+                  dataKey="margin"
+                  name="Current"
+                  stroke="var(--brand)"
+                  strokeWidth={2.5}
+                  fillOpacity={1}
+                  fill="url(#solicioMarginFill)"
+                />
+              </AreaChart>
+            ) : (
+              <BarChart
+                data={chartData}
+                margin={{ top: 8, right: 12, bottom: 4, left: 0 }}
+                barCategoryGap="24%"
+                barGap={2}
+              >
+                <CartesianGrid strokeDasharray="4 4" vertical={false} stroke="var(--line)" />
+                <XAxis
+                  dataKey="date"
+                  axisLine={false}
+                  tickLine={false}
+                  tick={{ fill: "var(--muted)", fontSize: 12 }}
+                  dy={8}
+                />
+                <YAxis
+                  unit="%"
+                  axisLine={false}
+                  tickLine={false}
+                  tick={{ fill: "var(--muted)", fontSize: 12 }}
+                />
+                <Tooltip
+                  content={<MarginTooltip />}
+                  cursor={{ fill: "var(--wash)", fillOpacity: 0.55 }}
+                />
+                {hasPrevious && (
+                  <Bar
+                    dataKey="previousMargin"
+                    name="Previous"
+                    fill="var(--warm-ink)"
+                    fillOpacity={0.55}
+                    radius={[4, 4, 0, 0]}
+                    maxBarSize={24}
+                  />
+                )}
+                <Bar
+                  dataKey="margin"
+                  name="Current"
+                  fill="var(--brand)"
+                  radius={[4, 4, 0, 0]}
+                  maxBarSize={24}
+                />
+              </BarChart>
+            )}
           </ResponsiveContainer>
         </div>
       </div>

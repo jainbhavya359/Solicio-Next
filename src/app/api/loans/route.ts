@@ -1,5 +1,6 @@
 import connect from "@/src/dbConfig/dbConnection";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
+import { CACHE_KEYS, CACHE_TTL, getOrSetCache, invalidateCache } from "@/src/lib/cache/redis";
 import Loan from "@/src/models/LoanModel";
 import { calculateEMI } from "@/src/utils/emiCal";
 import { NextRequest, NextResponse } from "next/server";
@@ -12,9 +13,16 @@ export async function GET(req: NextRequest) {
     if (!authResult.ok) return authResult.response;
     const { email } = authResult;
 
-    await connect();
+    const { data: loans, cacheStatus } = await getOrSetCache(
+      CACHE_KEYS.loans(email),
+      CACHE_TTL.loans,
+      async () => {
+        await connect();
+        return Loan.find({ email }).lean();
+      }
+    );
 
-    const loans = await Loan.find({ email }).lean();
+    // Recompute time-sensitive fields on every request so overdue status never goes stale across midnight.
     const today = new Date();
 
     const enriched = loans.map((loan) => {
@@ -37,7 +45,7 @@ export async function GET(req: NextRequest) {
       };
     });
 
-    return NextResponse.json(enriched);
+    return NextResponse.json(enriched, { headers: { "X-Cache": cacheStatus } });
   } catch (err) {
     console.error("Loans GET error:", err);
     return NextResponse.json({ error: "Failed to load loans" }, { status: 500 });
@@ -80,6 +88,8 @@ export async function POST(req: NextRequest) {
       totalInterest,
       nextDueDate: body.firstEmIDate,
     });
+
+    await invalidateCache(CACHE_KEYS.loans(email));
 
     return NextResponse.json({ success: true, loan });
   } catch (err) {

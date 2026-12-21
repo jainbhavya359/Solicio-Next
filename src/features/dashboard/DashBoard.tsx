@@ -279,6 +279,7 @@ export default function Dashboard() {
   }, [email, activeSection, reload]);
 
   const data = overviewData?.salesTrend7 ?? null;
+  const previousData = overviewData?.salesTrend14 ?? null;
 
   const navigateToSection = (id: string) => {
     setActiveSection(id);
@@ -549,7 +550,7 @@ export default function Dashboard() {
                       </div>
                     ) : (
                       <div className={styles.sectionStack}>
-                        <SalesTrendGraphCard data={data} />
+                        <SalesTrendGraphCard data={data} previousData={previousData} />
 
                         <div className={styles.twoCol}>
                           <ForecastSummaryCard data={data} />
@@ -561,7 +562,7 @@ export default function Dashboard() {
                             data={data}
                             onViewInventory={() => navigateToSection("inventory")}
                           />
-                          <MarginTrendGraph data={data} />
+                          <MarginTrendGraph data={data} previousData={previousData} />
                         </div>
                       </div>
                     )}

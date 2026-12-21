@@ -1,5 +1,6 @@
 import connect from "@/src/dbConfig/dbConnection";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
+import { CACHE_KEYS, invalidateCache } from "@/src/lib/cache/redis";
 import mongoose from "mongoose";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -100,6 +101,7 @@ export async function POST(req: NextRequest) {
     }
 
     await session.commitTransaction();
+    await invalidateCache(CACHE_KEYS.parties(email));
     return NextResponse.json({ success: true, payment, party: updatedParty });
   } catch (err: unknown) {
     if (session.inTransaction()) await session.abortTransaction();

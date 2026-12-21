@@ -1,5 +1,6 @@
 import connect from "@/src/dbConfig/dbConnection";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
+import { CACHE_KEYS, CACHE_TTL, getOrSetCache, invalidateCache } from "@/src/lib/cache/redis";
 import { withTelemetry } from "@/src/utils/withTelemetry";
 import mongoose from "mongoose";
 import { NextRequest, NextResponse } from "next/server";
@@ -75,8 +76,12 @@ export const POST = withTelemetry(async function POST(req: NextRequest) {
       session,
     });
 
-    const [company, dbProduct] = await Promise.all([
-      CompanyProfile.findOne({ email }).lean(),
+    const [{ data: company }, dbProduct] = await Promise.all([
+      getOrSetCache(
+        CACHE_KEYS.companyProfile(email),
+        CACHE_TTL.companyProfile,
+        async () => (await CompanyProfile.findOne({ email }).lean()) ?? null
+      ),
       Products.findOne(
         { email, name: product.name, unit: product.unit },
         null,
@@ -331,6 +336,16 @@ export const POST = withTelemetry(async function POST(req: NextRequest) {
     }
 
     await session.commitTransaction();
+
+    const keysToInvalidate = [
+      CACHE_KEYS.products(email),
+      CACHE_KEYS.inventory(email),
+    ];
+    if (party?.name && party.name !== "Cash") {
+      keysToInvalidate.push(CACHE_KEYS.parties(email));
+    }
+    await invalidateCache(...keysToInvalidate);
+
     return NextResponse.json({ success: true, voucherNo });
   } catch (err: unknown) {
     if (session.inTransaction()) await session.abortTransaction();
