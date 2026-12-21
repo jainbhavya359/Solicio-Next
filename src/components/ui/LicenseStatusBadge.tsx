@@ -1,23 +1,25 @@
+import styles from "@/src/features/dashboard/Dashboard.module.css";
+
 export function LicenseStatusBadge({ daysLeft }: { daysLeft: number }) {
   if (daysLeft <= 0) {
     return (
-      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-widest bg-rose-50 text-rose-600 border border-rose-100">
-        EXPIRED
+      <span className={styles.pill} data-tone="critical">
+        Expired
       </span>
     );
   }
 
   if (daysLeft <= 30) {
     return (
-      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-widest bg-amber-50 text-amber-600 border border-amber-100">
-        EXPIRING
+      <span className={styles.pill} data-tone="warning">
+        Expiring
       </span>
     );
   }
 
   return (
-    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-widest bg-emerald-50 text-emerald-600 border border-emerald-100">
-      ACTIVE
+    <span className={styles.pill} data-tone="positive">
+      Active
     </span>
   );
 }

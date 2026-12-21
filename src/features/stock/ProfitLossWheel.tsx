@@ -1,21 +1,14 @@
 "use client";
 
-import {
-  PieChart,
-  Pie,
-  Cell,
-  Tooltip,
-  ResponsiveContainer,
-} from "recharts";
-import { motion } from "framer-motion";
+import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
+import styles from "@/src/features/dashboard/Dashboard.module.css";
 
 const COLORS = [
-  "#6366F1", // COGS - indigo
-  "#F59E0B", // Expenses - amber
-  "#EF4444", // Write-downs - red
-  "#10B981", // Net profit - emerald
+  "#26543d", // COGS
+  "#b88a3d", // Expenses
+  "#8b3540", // Write-downs
+  "#4f7f5e", // Net profit
 ];
-
 
 type ProfitSummary = {
   cogs: number;
@@ -25,111 +18,111 @@ type ProfitSummary = {
   sales: number;
 };
 
-export default function ProfitLossWheel({
-  summary,
-}: {
-  summary: ProfitSummary;
-}) {
+export default function ProfitLossWheel({ summary }: { summary: ProfitSummary }) {
   const data = [
-    {
-      name: "COGS",
-      value: summary.cogs,
-    },
-    {
-      name: "Operating Expenses",
-      value: summary.expenses,
-    },
-    {
-      name: "Inventory Write-downs",
-      value: summary.inventoryWriteDowns,
-    },
-    {
-      name: "Net Profit",
-      value: Math.max(summary.netProfit, 0),
-    },
+    { name: "COGS", value: Math.max(summary.cogs, 0) },
+    { name: "Operating expenses", value: Math.max(summary.expenses, 0) },
+    { name: "Inventory write-downs", value: Math.max(summary.inventoryWriteDowns, 0) },
+    { name: "Net profit", value: Math.max(summary.netProfit, 0) },
   ];
 
+  const totalSales = Math.max(summary.sales, 0);
+  const hasSlices = data.some((d) => d.value > 0);
+
   return (
-    <motion.section
-      initial={{ opacity: 0, x: 20 }}
-      animate={{ opacity: 1, x: 0 }}
-      className="rounded-2xl sm:rounded-[2rem] border border-slate-200 bg-white p-4 sm:p-8 shadow-sm h-full flex flex-col"
-    >
-      <div className="flex items-center justify-between mb-4 sm:mb-8">
+    <section className={styles.subCard} aria-label="Profit distribution">
+      <div className={styles.panelHeader}>
         <div>
-          <h3 className="text-lg sm:text-xl font-bold text-slate-900">Profit Distribution</h3>
-          <p className="text-[10px] sm:text-xs font-medium text-slate-400 uppercase tracking-widest mt-0.5 sm:mt-1">Resource Allocation</p>
+          <h3 className={styles.panelTitle}>Profit distribution</h3>
+          <p className={styles.panelSubtitle}>How revenue splits across costs and profit</p>
         </div>
       </div>
 
-      <div className="relative h-[250px] sm:h-[320px] w-full mb-4 sm:mb-8 flex-shrink-0">
-        <ResponsiveContainer width="100%" height="100%">
-          <PieChart>
-            <Pie
-              data={data}
-              dataKey="value"
-              nameKey="name"
-              innerRadius="60%"
-              outerRadius="90%"
-              paddingAngle={5}
-              stroke="none"
-              cornerRadius={6}
-            >
-              {data.map((_, i) => (
-                <Cell
-                  key={i}
-                  fill={COLORS[i % COLORS.length]}
-                  className="hover:opacity-80 transition-opacity cursor-pointer outline-none"
-                />
-              ))}
-            </Pie>
-            <Tooltip
-              contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)', fontSize: '12px' }}
-              formatter={(v) => `₹${Number(v ?? 0).toLocaleString('en-IN')}`}
-            />
-          </PieChart>
-        </ResponsiveContainer>
+      <div className={styles.panelBody} style={{ display: "grid", gap: 18 }}>
+        <div style={{ position: "relative", height: 260, width: "100%" }}>
+          {hasSlices ? (
+            <>
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={data}
+                    dataKey="value"
+                    nameKey="name"
+                    innerRadius="60%"
+                    outerRadius="88%"
+                    paddingAngle={4}
+                    stroke="none"
+                    cornerRadius={5}
+                  >
+                    {data.map((_, i) => (
+                      <Cell key={i} fill={COLORS[i % COLORS.length]} />
+                    ))}
+                  </Pie>
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: "var(--surface)",
+                      borderRadius: 12,
+                      border: "1px solid var(--line)",
+                      color: "var(--ink)",
+                      fontSize: 12,
+                    }}
+                    itemStyle={{ color: "var(--ink)" }}
+                    formatter={(v: number | string | undefined) => `₹${Number(v ?? 0).toLocaleString("en-IN")}`}
+                  />
+                </PieChart>
+              </ResponsiveContainer>
+              <div
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  pointerEvents: "none",
+                }}
+              >
+                <span style={{ fontSize: "0.78rem", color: "var(--muted)" }}>Total sales</span>
+                <strong
+                  style={{
+                    fontSize: "1.45rem",
+                    fontWeight: 620,
+                    color: "var(--ink)",
+                    fontVariantNumeric: "tabular-nums",
+                  }}
+                >
+                  ₹{(totalSales / 1000).toFixed(1)}k
+                </strong>
+              </div>
+            </>
+          ) : (
+            <div className={styles.emptyCard} style={{ height: "100%" }}>
+              No revenue or expense activity for this period.
+            </div>
+          )}
+        </div>
 
-        <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-          <p className="text-[8px] sm:text-[10px] font-bold text-slate-400 uppercase tracking-[0.2em] mb-0.5 sm:mb-1">Total Sales</p>
-          <p className="text-xl sm:text-3xl font-black text-slate-900">
-            ₹{(summary.sales / 1000).toFixed(1)}k
-          </p>
+        <div className={styles.healthBreakdownGrid} style={{ marginTop: 0 }}>
+          {data.map((d, i) => {
+            const pct = totalSales > 0 ? Math.min((d.value / totalSales) * 100, 100) : 0;
+            return (
+              <div key={d.name} className={styles.metricTile} style={{ gap: 6 }}>
+                <span className={styles.metricLabel}>
+                  <span
+                    className={styles.legendDot}
+                    style={{ background: COLORS[i], marginRight: 0 }}
+                  />
+                  {d.name}
+                </span>
+                <span className={styles.metricValue}>₹{d.value.toLocaleString("en-IN")}</span>
+                <div className={styles.velocityTrack} style={{ height: 5 }}>
+                  <div style={{ width: `${pct}%`, background: COLORS[i] }} />
+                </div>
+              </div>
+            );
+          })}
         </div>
       </div>
-
-      {/* LEGEND */}
-      <div className="grid grid-cols-2 gap-2 sm:gap-4 mt-auto">
-        {data.map((d, i) => (
-          <div
-            key={d.name}
-            className="group flex flex-col p-2.5 sm:p-4 rounded-xl sm:rounded-2xl bg-slate-50 border border-transparent hover:border-indigo-100 hover:bg-white hover:shadow-md transition-all cursor-default"
-          >
-            <div className="flex items-center gap-1.5 sm:gap-2 mb-1 sm:mb-2">
-              <span
-                className="h-1.5 w-1.5 sm:h-2 sm:w-2 rounded-full flex-shrink-0"
-                style={{ backgroundColor: COLORS[i] }}
-              />
-              <span className="text-[8px] sm:text-[10px] font-bold text-slate-400 uppercase tracking-widest truncate">
-                {d.name}
-              </span>
-            </div>
-
-            <span className="text-xs sm:text-sm font-bold text-slate-900 group-hover:text-indigo-600 transition-colors">
-              ₹{d.value.toLocaleString('en-IN')}
-            </span>
-
-            <div className="mt-1 sm:mt-2 h-1 w-full bg-slate-200 rounded-full overflow-hidden">
-              <motion.div
-                initial={{ width: 0 }}
-                animate={{ width: `${Math.min((d.value / summary.sales) * 100, 100)}%` }}
-                className="h-full rounded-full"
-                style={{ backgroundColor: COLORS[i] }}
-              />
-            </div>
-          </div>
-        ))}
-      </div>
-    </motion.section>
+    </section>
   );
 }

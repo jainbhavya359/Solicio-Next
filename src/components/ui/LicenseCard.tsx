@@ -1,99 +1,91 @@
-import { motion } from "framer-motion";
-import { ShieldCheck, Calendar, Building, Trash2, AlertTriangle, FileText } from "lucide-react";
+"use client";
+
+import { AlertTriangle, Building, Calendar, FileText, ShieldCheck, Trash2 } from "lucide-react";
 import { LicenseStatusBadge } from "./LicenseStatusBadge";
+import { formatLocalDateYMD } from "@/src/utils/dates";
+import styles from "@/src/features/dashboard/Dashboard.module.css";
 
-const fadeInUp = {
-  hidden: { opacity: 0, y: 15 },
-  visible: {
-    opacity: 1,
-    y: 0,
-    transition: { duration: 0.4, ease: [0.22, 1, 0.36, 1] as any }
-  },
-} as any;
+interface LicenseRecord {
+  _id: string;
+  licenseName?: string;
+  licName?: string;
+  issuingAuthority?: string;
+  authority?: string;
+  expiryDate?: string;
+  date?: string;
+}
 
-export function LicenseCard({ license, onDelete }: any) {
-  const expiry = new Date(license.expiryDate || license.date);
+export function LicenseCard({
+  license,
+  onDelete,
+}: {
+  license: LicenseRecord;
+  onDelete: (id: string) => void;
+}) {
+  const expiryRaw = license.expiryDate || license.date;
+  const expiry = expiryRaw ? new Date(expiryRaw) : null;
   const today = new Date();
 
-  const daysLeft = Math.ceil(
-    (expiry.getTime() - today.getTime()) / 86400000
-  );
+  const daysLeft = expiry ? Math.ceil((expiry.getTime() - today.getTime()) / 86_400_000) : 999;
+  const urgencyTone = daysLeft <= 0 ? "critical" : daysLeft <= 30 ? "warning" : undefined;
 
   return (
-    <motion.div
-      variants={fadeInUp}
-      whileHover={{ y: -4 }}
-      className="group bg-white rounded-[2rem] border border-slate-100 p-6 shadow-sm hover:shadow-xl hover:border-emerald-200 transition-all duration-300 flex flex-col relative overflow-hidden"
-    >
-      {/* Decorative background element */}
-      <div className="absolute top-0 right-0 w-32 h-32 bg-emerald-50/20 rounded-full -mr-16 -mt-16 transition-transform group-hover:scale-110 duration-500" />
-
-      {/* Header */}
-      <div className="flex justify-between items-start mb-6 relative z-10">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-xl bg-slate-50 text-slate-400 group-hover:bg-emerald-50 group-hover:text-emerald-600 transition-colors">
-            <FileText size={18} />
-          </div>
-          <div>
-            <p className="font-black text-slate-900 leading-none tracking-tight">
-              {license.licenseName || license.licName}
-            </p>
-            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-1.5 flex items-center gap-1.5">
-              <Building size={10} className="text-emerald-500" />
-              {license.issuingAuthority || license.authority}
+    <article className={styles.subCard}>
+      <div className={styles.panelHeader}>
+        <div className={styles.panelHeaderLeft}>
+          <span className={styles.iconTileSmall}>
+            <FileText size={16} aria-hidden="true" />
+          </span>
+          <div style={{ minWidth: 0 }}>
+            <h3 className={styles.panelTitle} style={{ fontSize: "1rem" }}>
+              {license.licenseName || license.licName || "License"}
+            </h3>
+            <p className={styles.panelSubtitle} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+              <Building size={12} aria-hidden="true" />
+              {license.issuingAuthority || license.authority || "Issuing authority"}
             </p>
           </div>
         </div>
         <LicenseStatusBadge daysLeft={daysLeft} />
       </div>
 
-      {/* Info Rows */}
-      <div className="space-y-4 mb-6 relative z-10">
-        <div className="flex items-center justify-between py-3 px-4 rounded-xl bg-slate-50 group-hover:bg-emerald-50/30 transition-colors">
-          <div className="flex items-center gap-2">
-            <Calendar size={14} className="text-slate-400" />
-            <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Expiration</p>
-          </div>
-          <p className="text-xs font-bold text-slate-900">
-            {expiry.toISOString().split("T")[0]}
-          </p>
+      <div className={styles.panelBody} style={{ display: "grid", gap: 10, flex: 1 }}>
+        <div className={styles.metricTileRow}>
+          <span className={styles.metricLabel}>
+            <Calendar size={14} aria-hidden="true" />
+            Expiration
+          </span>
+          <span className={styles.detailVal}>
+            {expiry && !Number.isNaN(expiry.getTime()) ? formatLocalDateYMD(expiry) : "—"}
+          </span>
         </div>
 
-        {/* Urgency Warning */}
-        {daysLeft <= 30 && (
-          <div
-            className={`flex items-center gap-3 p-3 rounded-xl border transition-all ${daysLeft <= 0
-              ? "bg-rose-50 text-rose-600 border-rose-100"
-              : "bg-amber-50 text-amber-600 border-amber-100"
-              }`}
-          >
-            <div className="h-8 w-8 rounded-lg bg-white/50 flex items-center justify-center shrink-0">
-              <AlertTriangle size={16} />
-            </div>
-            <div>
-              <p className="text-[10px] font-black uppercase tracking-widest leading-none">Compliance Status</p>
-              <p className="text-xs font-bold mt-1">
-                {daysLeft <= 0 ? "License Expired" : `${daysLeft} days remaining`}
-              </p>
-            </div>
+        {urgencyTone && (
+          <div className={styles.metricTileRow} data-tone={urgencyTone} style={{ justifyContent: "flex-start" }}>
+            <AlertTriangle size={15} aria-hidden="true" style={{ flexShrink: 0 }} />
+            <span style={{ fontSize: "0.85rem", fontWeight: 540 }}>
+              {daysLeft <= 0 ? "License expired" : `${daysLeft} days remaining`}
+            </span>
           </div>
         )}
       </div>
 
-      {/* Footer / Actions */}
-      <div className="mt-auto pt-4 border-t border-slate-50 flex items-center justify-between">
-        <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-50 text-[10px] font-bold text-slate-500">
-          <ShieldCheck size={12} className="text-emerald-500" />
-          Verified
-        </div>
+      <div className={styles.panelFooter}>
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+          <ShieldCheck size={14} aria-hidden="true" style={{ color: "var(--brand)" }} />
+          Tracked
+        </span>
         <button
+          type="button"
           onClick={() => onDelete(license._id)}
-          className="p-2 rounded-xl text-slate-300 hover:bg-rose-50 hover:text-rose-500 transition-all opacity-0 group-hover:opacity-100"
+          className={styles.iconAction}
+          data-tone="danger"
           title="Remove license"
+          aria-label={`Remove ${license.licenseName || license.licName || "license"}`}
         >
-          <Trash2 size={16} />
+          <Trash2 size={15} aria-hidden="true" />
         </button>
       </div>
-    </motion.div>
+    </article>
   );
 }

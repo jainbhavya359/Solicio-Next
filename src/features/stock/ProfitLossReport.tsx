@@ -3,22 +3,22 @@
 import { useCallback, useEffect, useState } from "react";
 import axios from "axios";
 import { useUser } from "@clerk/nextjs";
-import { motion } from "framer-motion";
 import {
-  FileText,
-  Calendar,
-  ShoppingBag,
   Archive,
-  TrendingUp,
-  DollarSign,
   BarChart3,
+  Calendar,
+  FileText,
+  IndianRupee,
   Plus,
+  ShoppingBag,
+  TrendingUp,
+  type LucideIcon,
 } from "lucide-react";
 import ProfitLossWheel from "./ProfitLossWheel";
 import FinancialEntryModal from "./FinancialEntryModal";
 import { formatLocalDateYMD } from "@/src/utils/dates";
 import type { ProfitLossSummary } from "@/src/utils/profitLoss";
-import type { LucideIcon } from "lucide-react";
+import styles from "@/src/features/dashboard/Dashboard.module.css";
 
 interface ProfitLossResponse {
   period: { from: string; to: string };
@@ -38,26 +38,31 @@ export default function ProfitLossReport() {
   const [data, setData] = useState<ProfitLossResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [financialModalType, setFinancialModalType] = useState<"Expense" | "TaxPayment" | "StockWriteOff" | null>(null);
+  const [financialModalType, setFinancialModalType] = useState<
+    "Expense" | "TaxPayment" | "StockWriteOff" | null
+  >(null);
 
-  const load = useCallback(async (signal?: AbortSignal) => {
-    if (!email) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await axios.get("/api/profit-loss", {
-        params: { email, from, to },
-        signal,
-      });
-      setData(res.data);
-    } catch (err) {
-      if (axios.isCancel(err)) return;
-      console.error("Failed to load P&L", err);
-      setError("Failed to generate Profit & Loss statement.");
-    } finally {
-      if (!signal?.aborted) setLoading(false);
-    }
-  }, [email, from, to]);
+  const load = useCallback(
+    async (signal?: AbortSignal) => {
+      if (!email) return;
+      setLoading(true);
+      setError(null);
+      try {
+        const res = await axios.get("/api/profit-loss", {
+          params: { email, from, to },
+          signal,
+        });
+        setData(res.data);
+      } catch (err) {
+        if (axios.isCancel(err)) return;
+        console.error("Failed to load P&L", err);
+        setError("Failed to generate Profit & Loss statement.");
+      } finally {
+        if (!signal?.aborted) setLoading(false);
+      }
+    },
+    [email, from, to]
+  );
 
   useEffect(() => {
     const controller = new AbortController();
@@ -67,26 +72,18 @@ export default function ProfitLossReport() {
 
   if (loading) {
     return (
-      <div className="py-24 flex flex-col items-center justify-center">
-        <div className="relative w-12 h-12">
-          <div className="absolute inset-0 border-4 border-indigo-100 rounded-full" />
-          <div className="absolute inset-0 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin" />
-        </div>
-        <p className="mt-4 text-xs font-bold text-slate-400 uppercase tracking-widest">Generating Statement...</p>
+      <div className={styles.loadingBox} role="status">
+        <span className={styles.spinner} aria-hidden="true" />
+        <span>Generating Profit &amp; Loss statement…</span>
       </div>
     );
   }
 
   if (error || !data) {
     return (
-      <div className="py-16 flex flex-col items-center justify-center gap-4 text-center">
-        <p className="text-sm font-medium text-rose-600">
-          {error || "No Profit & Loss data available."}
-        </p>
-        <button
-          onClick={() => load()}
-          className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold uppercase tracking-wider hover:bg-slate-800 transition-colors"
-        >
+      <div className={styles.errorBanner} role="alert">
+        <span>{error || "No Profit & Loss data available."}</span>
+        <button type="button" onClick={() => load()} className={styles.quietButton}>
           Retry
         </button>
       </div>
@@ -96,130 +93,124 @@ export default function ProfitLossReport() {
   const s = data.summary;
 
   return (
-    <motion.section
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      className="space-y-12 max-w-7xl mx-auto"
-    >
-      {/* HEADER & FILTERS */}
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 sm:gap-8">
-        <div className="flex-1 min-w-0">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-100 text-indigo-700 text-[10px] sm:text-xs font-bold uppercase tracking-wider mb-2 sm:mb-3">
-            <FileText className="w-3 h-3" />
-            Financial Report
-          </div>
-          <div className="hidden sm:block">
-            <h2 className="text-4xl font-bold text-slate-900 tracking-tight">
-              Profit & <span className="text-indigo-600">Loss</span> Statement
-            </h2>
-            <p className="text-lg text-slate-500 mt-2 max-w-2xl">
-              Detailed breakdown of revenue, costs, and expenses to determine the net profit for the selected period.
+    <section className={styles.sectionStack} aria-label="Profit and loss statement">
+      <div className={styles.filterBar}>
+        <div className={styles.filterTitle}>
+          <span className={styles.iconTile}>
+            <FileText size={19} aria-hidden="true" />
+          </span>
+          <div>
+            <h2 className={styles.panelTitle}>Profit &amp; loss statement</h2>
+            <p className={styles.panelSubtitle}>
+              Trading account, operating expenses, and net profit for the selected period
             </p>
           </div>
-          {/* Mobile Title */}
-          <h2 className="block sm:hidden text-2xl font-black text-slate-900 tracking-tight">
-            Profit & <span className="text-indigo-600">Loss</span>
-          </h2>
         </div>
 
-        <div className="flex flex-wrap sm:flex-nowrap items-center gap-3 p-2 bg-white rounded-xl sm:rounded-2xl border border-slate-200 shadow-sm w-full sm:w-auto">
-          <div className="flex items-center justify-between w-full sm:w-auto gap-4 sm:gap-0">
-            <div className="flex flex-col px-2 sm:px-3">
-              <span className="text-[9px] sm:text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-0.5 sm:mb-1">From</span>
-              <div className="flex items-center gap-2">
-                <Calendar className="w-3 h-3 sm:w-4 sm:h-4 text-indigo-500" />
-                <input
-                  type="date"
-                  value={from}
-                  onChange={e => setFrom(e.target.value)}
-                  className="text-xs sm:text-sm font-bold text-slate-700 border-none bg-transparent p-0 focus:ring-0 cursor-pointer w-[80px] sm:w-auto"
-                />
-              </div>
-            </div>
-            <div className="w-px h-8 sm:h-10 bg-slate-100" />
-            <div className="flex flex-col px-2 sm:px-3">
-              <span className="text-[9px] sm:text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-0.5 sm:mb-1">To</span>
-              <div className="flex items-center gap-2">
-                <input
-                  type="date"
-                  value={to}
-                  onChange={e => setTo(e.target.value)}
-                  className="text-xs sm:text-sm font-bold text-slate-700 border-none bg-transparent p-0 focus:ring-0 cursor-pointer w-[80px] sm:w-auto"
-                />
-              </div>
-            </div>
-          </div>
-          <button
-            onClick={() => load()}
-            className="w-full sm:w-auto ml-0 sm:ml-2 h-9 sm:h-10 px-4 sm:px-6 rounded-lg sm:rounded-xl bg-slate-900 text-white text-[10px] sm:text-xs font-bold uppercase tracking-widest hover:bg-slate-800 transition-colors shadow-sm"
-          >
+        <div className={styles.filterFields}>
+          <label className={styles.filterLabel}>
+            <Calendar size={14} aria-hidden="true" />
+            <input
+              type="date"
+              value={from}
+              onChange={(e) => setFrom(e.target.value)}
+              className={styles.filterInput}
+              aria-label="From date"
+            />
+          </label>
+          <label className={styles.filterLabel}>
+            <span>to</span>
+            <input
+              type="date"
+              value={to}
+              onChange={(e) => setTo(e.target.value)}
+              className={styles.filterInput}
+              aria-label="To date"
+            />
+          </label>
+          <button type="button" onClick={() => load()} className={styles.primaryButton}>
             Update
           </button>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 sm:gap-8 items-start">
-        <div className="space-y-4 sm:space-y-8">
-          {/* TRADING ACCOUNT */}
-          <motion.section
-            initial={{ opacity: 0, x: -20 }}
-            animate={{ opacity: 1, x: 0 }}
-            className="rounded-2xl sm:rounded-[2rem] border border-slate-200 bg-white p-4 sm:p-8 shadow-sm group hover:border-indigo-100 transition-all"
-          >
-            <div className="flex items-center gap-3 sm:gap-4 mb-4 sm:mb-8">
-              <div className="p-2 sm:p-3 rounded-xl sm:rounded-2xl bg-indigo-50 text-indigo-600">
-                <ShoppingBag className="w-5 h-5 sm:w-6 sm:h-6" />
+      <div className={styles.twoCol} style={{ alignItems: "start" }}>
+        <div className={styles.sectionStack}>
+          {/* Trading Account */}
+          <article className={styles.subCard}>
+            <div className={styles.panelHeader}>
+              <div className={styles.panelHeaderLeft}>
+                <span className={styles.iconTile}>
+                  <ShoppingBag size={19} aria-hidden="true" />
+                </span>
+                <div>
+                  <h3 className={styles.panelTitle}>Trading account</h3>
+                  <p className={styles.panelSubtitle}>Gross profit calculation</p>
+                </div>
               </div>
-              <div>
-                <h3 className="text-lg sm:text-xl font-bold text-slate-900">Trading Account</h3>
-                <p className="text-[10px] sm:text-xs font-medium text-slate-400 uppercase tracking-widest">Gross Profit Calculation</p>
+              <span className={styles.pill} data-tone="positive">
+                {s.grossMarginPct}% margin
+              </span>
+            </div>
+
+            <div className={styles.panelBody}>
+              <StatementRow label="Opening stock" value={s.openingStock} icon={Archive} />
+              <StatementRow label="Net purchases" value={s.purchases} icon={ShoppingBag} />
+              <StatementRow label="Closing stock" value={s.closingStock} icon={Archive} />
+              <StatementRow label="Cost of goods sold (COGS)" value={s.cogs} icon={BarChart3} bold />
+              <div className={styles.metricTileRow} data-tone="positive" style={{ marginTop: 10 }}>
+                <span style={{ fontWeight: 590 }}>Gross profit</span>
+                <strong style={{ fontSize: "1.15rem", fontVariantNumeric: "tabular-nums" }}>
+                  ₹{s.grossProfit.toLocaleString("en-IN")}
+                </strong>
+              </div>
+            </div>
+          </article>
+
+          {/* Profit & Loss Account */}
+          <article className={styles.subCard}>
+            <div className={styles.panelHeader}>
+              <div className={styles.panelHeaderLeft}>
+                <span className={styles.iconTile}>
+                  <TrendingUp size={19} aria-hidden="true" />
+                </span>
+                <div>
+                  <h3 className={styles.panelTitle}>Operating account</h3>
+                  <p className={styles.panelSubtitle}>Net profit after expenses, taxes, and write-downs</p>
+                </div>
               </div>
             </div>
 
-            <div className="space-y-1">
-              <LedgerRow label="Opening Stock" value={s.openingStock} icon={Archive} />
-              <LedgerRow label="Purchases" value={s.purchases} icon={ShoppingBag} />
-              <LedgerRow label="Closing Stock" value={s.closingStock} icon={Archive} />
-              <div className="py-2"><div className="h-px bg-slate-100" /></div>
-              <LedgerRow label="Cost of Goods Sold (COGS)" value={s.cogs} bold icon={BarChart3} />
-              <div className="py-2 sm:py-4"><div className="h-px bg-slate-200 border-dashed border-t" /></div>
-              <LedgerRow label="Gross Profit" value={s.grossProfit} highlight="profit" icon={TrendingUp} />
-              <LedgerRow label="Gross Margin" value={`${s.grossMarginPct}%`} subtle icon={TrendingUp} />
-            </div>
-          </motion.section>
-
-          {/* PROFIT & LOSS */}
-          <motion.section
-            initial={{ opacity: 0, x: -20 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ delay: 0.1 }}
-            className="rounded-2xl sm:rounded-[2rem] border border-slate-200 bg-white p-4 sm:p-8 shadow-sm group hover:border-emerald-100 transition-all"
-          >
-            <div className="flex items-center gap-3 sm:gap-4 mb-4 sm:mb-8">
-              <div className="p-2 sm:p-3 rounded-xl sm:rounded-2xl bg-emerald-50 text-emerald-600">
-                <TrendingUp className="w-5 h-5 sm:w-6 sm:h-6" />
-              </div>
-              <div>
-                <h3 className="text-lg sm:text-xl font-bold text-slate-900">Profit & Loss Account</h3>
-                <p className="text-[10px] sm:text-xs font-medium text-slate-400 uppercase tracking-widest">Net Profit Calculation</p>
+            <div className={styles.panelBody}>
+              <StatementRow
+                label="Operating expenses"
+                value={s.expenses}
+                icon={IndianRupee}
+                onAdd={() => setFinancialModalType("Expense")}
+              />
+              <StatementRow
+                label="Taxes paid"
+                value={s.taxesPaid || 0}
+                icon={IndianRupee}
+                onAdd={() => setFinancialModalType("TaxPayment")}
+              />
+              <StatementRow
+                label="Inventory write-downs"
+                value={s.inventoryWriteDowns}
+                icon={Archive}
+                onAdd={() => setFinancialModalType("StockWriteOff")}
+              />
+              <div className={styles.metricTileStage} style={{ marginTop: 12, flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                <span style={{ fontWeight: 590 }}>Net profit</span>
+                <strong style={{ fontSize: "clamp(1.25rem, 2vw, 1.65rem)", fontVariantNumeric: "tabular-nums" }}>
+                  ₹{s.netProfit.toLocaleString("en-IN")}
+                </strong>
               </div>
             </div>
-
-            <div className="space-y-1">
-              <LedgerRow label="Operating Expenses" value={s.expenses} icon={DollarSign} onAdd={() => setFinancialModalType("Expense")} />
-              <LedgerRow label="Taxes Paid" value={s.taxesPaid || 0} icon={DollarSign} onAdd={() => setFinancialModalType("TaxPayment")} />
-              <LedgerRow label="Inventory Write-downs" value={s.inventoryWriteDowns} icon={Archive} onAdd={() => setFinancialModalType("StockWriteOff")} />
-              <div className="py-2 sm:py-4"><div className="h-px bg-slate-200 border-dashed border-t" /></div>
-              <div className="p-4 sm:p-6 rounded-xl sm:rounded-2xl bg-emerald-50 border border-emerald-100">
-                <LedgerRow label="Net Profit" value={s.netProfit} highlight="net" icon={TrendingUp} noBorder />
-              </div>
-            </div>
-          </motion.section>
+          </article>
         </div>
 
-        <div className="sticky top-8">
-          <ProfitLossWheel summary={s} />
-        </div>
+        <ProfitLossWheel summary={s} />
       </div>
 
       <FinancialEntryModal
@@ -228,75 +219,46 @@ export default function ProfitLossReport() {
         type={financialModalType || "Expense"}
         onSuccess={load}
       />
-    </motion.section>
+    </section>
   );
 }
 
-/* ---------------- UTIL ---------------- */
-
-function LedgerRow({
+function StatementRow({
   label,
   value,
-  bold,
-  subtle,
-  highlight,
   icon: Icon,
-  noBorder,
-  onAdd
+  bold,
+  onAdd,
 }: {
   label: string;
-  value: number | string;
+  value: number;
+  icon: LucideIcon;
   bold?: boolean;
-  subtle?: boolean;
-  highlight?: "profit" | "net";
-  icon?: LucideIcon;
-  noBorder?: boolean;
   onAdd?: () => void;
 }) {
   return (
-    <div className={`group/row flex items-center justify-between py-2 sm:py-3 transition-all ${!noBorder ? "border-b border-transparent hover:border-slate-50" : ""}`}>
-      <div className="flex items-center gap-2 sm:gap-3">
-        {Icon && (
-          <div className={`p-1.5 sm:p-2 rounded-lg ${highlight === 'net' ? 'bg-emerald-600 text-white' : 'bg-slate-50 text-slate-400 group-hover/row:bg-white group-hover/row:shadow-sm'
-            } transition-all`}>
-            <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-          </div>
-        )}
-        <span
-          className={`text-xs sm:text-sm ${bold || highlight
-            ? "font-bold text-slate-900"
-            : subtle
-              ? "font-medium text-slate-400 uppercase tracking-widest text-[9px] sm:text-[10px]"
-              : "font-medium text-slate-600"
-            }`}
-        >
-          {label}
-        </span>
-      </div>
-
-      <div className="flex items-center gap-3">
-        <span
-          className={`${highlight === "profit"
-            ? "font-bold text-indigo-600 text-sm sm:text-lg"
-            : highlight === "net"
-              ? "font-black text-emerald-700 text-lg sm:text-2xl"
-              : "font-bold text-slate-900 text-xs sm:text-sm"
-            }`}
-        >
-          {typeof value === "number"
-            ? `₹${value.toLocaleString('en-IN')}`
-            : value}
+    <div className={styles.detailRow}>
+      <span className={styles.detailKey} style={{ display: "inline-flex", alignItems: "center", gap: 8, fontWeight: bold ? 600 : 480, color: bold ? "var(--ink)" : "var(--muted)" }}>
+        <Icon size={15} aria-hidden="true" />
+        {label}
+      </span>
+      <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+        <span className={styles.detailVal} style={{ fontWeight: bold ? 620 : 560 }}>
+          ₹{value.toLocaleString("en-IN")}
         </span>
         {onAdd && (
           <button
+            type="button"
             onClick={onAdd}
-            className="w-6 h-6 sm:w-8 sm:h-8 rounded-full bg-slate-50 border border-slate-200 flex items-center justify-center text-slate-400 hover:text-indigo-600 hover:border-indigo-200 hover:bg-indigo-50 transition-all opacity-0 group-hover/row:opacity-100 shadow-sm"
-            title="Manage Entries"
+            className={styles.iconAction}
+            style={{ width: 30, height: 30 }}
+            title={`Add ${label.toLowerCase()}`}
+            aria-label={`Add ${label.toLowerCase()}`}
           >
-            <Plus className="w-3 h-3 sm:w-4 sm:h-4" />
+            <Plus size={14} aria-hidden="true" />
           </button>
         )}
-      </div>
+      </span>
     </div>
   );
 }

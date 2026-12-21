@@ -55,6 +55,7 @@ import {
 } from "@/src/lib/api/dashboard";
 import { formatLocalDateYMD } from "@/src/utils/dates";
 import type { Loan } from "../loan_licenses/ActiveLoans";
+import type { SelectedStockProduct } from "../stock/StockReport";
 import marketing from "@/src/components/home/Homepage.module.css";
 import styles from "./Dashboard.module.css";
 
@@ -186,7 +187,7 @@ export default function Dashboard() {
   const [newPurchase, setNewPurchase] = useState(false);
   const [newSale, setNewSale] = useState(false);
   const [reload, setReload] = useState(false);
-  const [product, setProduct] = useState("");
+  const [product, setProduct] = useState<string | SelectedStockProduct>("");
 
   // Local business date range (avoids UTC shift)
   const [fromDate, setFromDate] = useState(() => {
@@ -576,50 +577,38 @@ export default function Dashboard() {
                   <InventorySkeleton />
                 ) : (
                   <>
-                    <div className={styles.legacyCard}>
-                      <StockReport
-                        visible={true}
-                        data={inventoryData ?? {}}
-                        productSetter={setProduct}
-                        saleSetter={setNewSale}
-                        purchaseSetter={setNewPurchase}
-                      />
-                    </div>
+                    <StockReport
+                      visible={true}
+                      data={inventoryData ?? {}}
+                      productSetter={setProduct}
+                      saleSetter={setNewSale}
+                      purchaseSetter={setNewPurchase}
+                    />
                     <AnimatePresence mode="wait">
                       {newPurchase && (
                         <PanelMotion key="purchase">
-                          <div className={styles.legacyCard}>
-                            <Purchase
-                              visible={true}
-                              preSelectedProduct={product}
-                              reloadSetter={setReload}
-                              reload={reload}
-                            />
-                          </div>
+                          <Purchase
+                            visible={true}
+                            preSelectedProduct={product}
+                            reloadSetter={setReload}
+                            reload={reload}
+                          />
                         </PanelMotion>
                       )}
                       {newSale && (
                         <PanelMotion key="sale">
-                          <div className={styles.legacyCard}>
-                            <Sale
-                              visible={true}
-                              preSelectedProduct={product}
-                              reloadSetter={setReload}
-                              reload={reload}
-                            />
-                          </div>
+                          <Sale
+                            visible={true}
+                            preSelectedProduct={product}
+                            reloadSetter={setReload}
+                            reload={reload}
+                          />
                         </PanelMotion>
                       )}
                     </AnimatePresence>
-                    <div className={styles.legacyCard}>
-                      <TopProductsCard />
-                    </div>
-                    <div className={styles.legacyCard}>
-                      <StockAlertSmart data={lowStockData} />
-                    </div>
-                    <div className={styles.legacyCard}>
-                      <StockValuation />
-                    </div>
+                    <TopProductsCard />
+                    <StockAlertSmart data={lowStockData} />
+                    <StockValuation />
                   </>
                 )}
               </section>
@@ -628,9 +617,7 @@ export default function Dashboard() {
             {/* FINANCE SECTION */}
             {activeSection === "finance" && (
               <section id="finance" className={styles.sectionStack}>
-                <div className={styles.legacyCard}>
-                  <ProfitLossReport />
-                </div>
+                <ProfitLossReport />
                 <CashFlowWatch data={overviewData?.cashFlow} />
               </section>
             )}
@@ -638,25 +625,22 @@ export default function Dashboard() {
             {/* LEDGER SECTION */}
             {activeSection === "ledger" && (
               <section id="ledger" className={styles.sectionStack}>
-                <div className={styles.legacyCard}>
-                  <LedgerEntries />
-                </div>
-                <div className={styles.legacyCard}>
-                  {stockHistoryData ? (
-                    <StockHistory data={stockHistoryData} />
-                  ) : (
-                    <div className={styles.emptyCard}>Loading stock movement logs…</div>
-                  )}
-                </div>
-                <div className={styles.legacyCard}>
-                  <SalesReport />
-                </div>
+                <LedgerEntries />
+                {stockHistoryData ? (
+                  <StockHistory data={stockHistoryData} />
+                ) : (
+                  <div className={styles.loadingBox} role="status">
+                    <span className={styles.spinner} aria-hidden="true" />
+                    <span>Loading stock movement logs…</span>
+                  </div>
+                )}
+                <SalesReport />
               </section>
             )}
 
             {/* PARTIES SECTION */}
             {activeSection === "parties" && (
-              <section id="parties" className={styles.legacyBare}>
+              <section id="parties" className={styles.sectionStack}>
                 <PartiesDirectory />
               </section>
             )}
@@ -664,35 +648,54 @@ export default function Dashboard() {
             {/* LOANS SECTION */}
             {activeSection === "loans" && (
               <section id="loans" className={styles.sectionStack}>
-                <div className={styles.legacyBare}>
-                  <ActiveLoans data={loans} loading={loadingLoans} setLoans={setLoans} />
-                </div>
-                <div className={styles.legacyCard}>
-                  <License_Report />
-                </div>
+                <ActiveLoans data={loans} loading={loadingLoans} setLoans={setLoans} />
+                <License_Report />
               </section>
             )}
 
             {/* ALERTS SECTION */}
             {activeSection === "alerts" && (
               <section id="alerts" className={styles.sectionStack}>
-                <div className={styles.legacyCard}>
-                  <SlowMovingStockContainer data={slowMovingData} />
-                </div>
-                <div className={styles.legacyCard}>
-                  {email && <AlertsFeed email={email} />}
-                </div>
+                <SlowMovingStockContainer data={slowMovingData} />
+                {email && <AlertsFeed email={email} />}
               </section>
             )}
 
             {/* SETTINGS SECTION */}
             {activeSection === "settings" && (
               <section id="settings" className={styles.sectionStack}>
-                <div className={styles.legacyBare}>
-                  {email && <CompanyProfileForm email={email} />}
-                </div>
-                <div className={styles.legacyCard}>
-                  <UserProfile routing="hash" />
+                {email && <CompanyProfileForm email={email} />}
+                <div className={styles.panelCard}>
+                  <UserProfile
+                    routing="hash"
+                    appearance={{
+                      variables: {
+                        colorPrimary: "var(--brand)",
+                        colorBackground: "var(--surface)",
+                        colorText: "var(--ink)",
+                        colorTextSecondary: "var(--muted)",
+                        colorInputBackground: "var(--paper)",
+                        colorInputText: "var(--ink)",
+                        borderRadius: "0.75rem",
+                      },
+                      elements: {
+                        rootBox: { width: "100%" },
+                        cardBox: {
+                          width: "100%",
+                          boxShadow: "none",
+                          border: "1px solid var(--line)",
+                          background: "var(--surface)",
+                        },
+                        navbar: {
+                          background: "var(--wash)",
+                          borderRight: "1px solid var(--line)",
+                        },
+                        pageScrollBox: {
+                          background: "var(--surface)",
+                        },
+                      },
+                    }}
+                  />
                 </div>
               </section>
             )}
