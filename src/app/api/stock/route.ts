@@ -251,6 +251,7 @@ export async function POST(req: NextRequest) {
     if (session.inTransaction()) await session.abortTransaction();
     const mongoErr = err as { code?: number };
     if (mongoErr?.code === 11000) {
+      console.warn("Duplicate key in Purchase:", err);
       return NextResponse.json(
         { error: "Duplicate transaction detected" },
         { status: 409 }

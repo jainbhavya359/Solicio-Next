@@ -82,7 +82,7 @@ export async function POST(request: NextRequest) {
         },
       },
       {
-        new: true,
+        returnDocument: "after",
         upsert: true,
         includeResultMetadata: true,
       }
@@ -170,7 +170,7 @@ export async function PUT(request: NextRequest) {
     const updatedProduct = await Products.findOneAndUpdate(
       { _id, email },
       { $set: updateFields },
-      { new: true }
+      { returnDocument: "after" }
     );
 
     if (!updatedProduct) {

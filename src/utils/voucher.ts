@@ -16,7 +16,7 @@ export async function generateVoucherNo({
   const counter = await EntryCounter.findOneAndUpdate(
     { email, series, dateKey },
     { $inc: { seq: 1 } },
-    { upsert: true, new: true, session }
+    { upsert: true, returnDocument: "after", session }
   );
 
   return `${series}-${dateKey}-${String(counter.seq).padStart(3, "0")}`;

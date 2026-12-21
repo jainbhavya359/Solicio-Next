@@ -2,7 +2,7 @@
 
 import { useUser } from "@clerk/nextjs";
 import axios from "axios";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import toast from "react-hot-toast";
 import { Plus, Minus, Package, ChevronDown, Sparkles, TrendingUp } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -21,10 +21,12 @@ const formatIndianNumber = (value: string | number) => {
 
 export default function Sale({
   visible,
+  embedded = false,
   preSelectedProduct,
   reloadSetter,
   reload,
 }: any) {
+  const fieldId = useId();
   const { user } = useUser();
   const email = user?.primaryEmailAddress?.emailAddress;
 
@@ -76,7 +78,6 @@ export default function Sale({
     { label: "Net 30", value: "NET_30" },
   ];
 
-  if (!visible) return null;
 
   /* ---------------- Outside Click ---------------- */
   useEffect(() => {
@@ -232,20 +233,22 @@ export default function Sale({
     }
   };
 
+  if (!visible) return null;
+
   return (
     <motion.div
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      className="relative overflow-hidden rounded-2xl sm:rounded-[2.5rem] border border-slate-100 bg-white shadow-xl sm:shadow-2xl shadow-slate-200/50"
+      initial={embedded ? false : { opacity: 0, y: 20 }}
+      animate={embedded ? undefined : { opacity: 1, y: 0 }}
+      className={embedded ? "relative" : "relative overflow-hidden rounded-2xl sm:rounded-[2.5rem] border border-slate-100 bg-white shadow-xl sm:shadow-2xl shadow-slate-200/50"}
     >
       {/* Background Grid */}
-      <div className="absolute inset-0 z-0 opacity-[0.4] pointer-events-none">
+      {!embedded && <div className="absolute inset-0 z-0 opacity-[0.4] pointer-events-none">
         <div className="absolute top-0 left-0 w-full h-full bg-[radial-gradient(#e5e7eb_1px,transparent_1px)] [background-size:16px_16px]" />
-      </div>
+      </div>}
 
-      <div className="relative z-10 font-outfit">
+      <div className={embedded ? "relative" : "relative z-10 font-outfit"}>
         {/* Header - StockReport Alignment */}
-        <div className="px-5 py-6 sm:px-8 sm:py-10 border-b border-slate-100 bg-slate-50/30 backdrop-blur-sm">
+        {!embedded && <div className="px-5 py-6 sm:px-8 sm:py-10 border-b border-slate-100 bg-slate-50/30 backdrop-blur-sm">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-bold uppercase tracking-wider mb-2 sm:mb-4 border border-emerald-200">
             <TrendingUp className="w-3 h-3" />
             Revenue Deployment
@@ -262,16 +265,20 @@ export default function Sale({
           <h1 className="block sm:hidden text-2xl font-bold text-slate-900 tracking-tight">
             Quick <span className="text-emerald-600">Sale</span>
           </h1>
-        </div>
+        </div>}
 
-        <div className="p-4 sm:p-8 space-y-6 sm:space-y-10">
+        <div className={embedded ? "space-y-5" : "p-4 sm:p-8 space-y-6 sm:space-y-10"}>
           {/* Asset Selector - Label Alignment */}
           <div ref={dropdownRef} className="relative">
-            <label className="block text-[10px] sm:text-xs font-bold text-slate-400 uppercase tracking-widest mb-2 sm:mb-3 px-1">
-              Select Liquid Asset
+            <label htmlFor={fieldId + "-product"} className="block text-[10px] sm:text-xs font-bold text-slate-400 uppercase tracking-widest mb-2 sm:mb-3 px-1">
+              {embedded ? "Product" : "Select Liquid Asset"}
             </label>
 
             <button
+              type="button"
+              id={fieldId + "-product"}
+              aria-expanded={showProducts}
+              aria-controls={showProducts ? fieldId + "-product-options" : undefined}
               onClick={() => setShowProducts((v) => !v)}
               className={`
                 w-full h-12 sm:h-14 px-4 sm:px-6 rounded-xl sm:rounded-2xl text-left flex items-center justify-between
@@ -289,7 +296,7 @@ export default function Sale({
                 <span className={`text-base sm:text-lg font-bold truncate ${selectedProduct ? "text-slate-900" : "text-slate-400"}`}>
                   {selectedProduct
                     ? `${selectedProduct.name} (${selectedProduct.unit})`
-                    : "Analyze inventory stack"}
+                    : embedded ? "Choose a product" : "Analyze inventory stack"}
                 </span>
               </div>
               <ChevronDown className={`w-4 h-4 sm:w-5 sm:h-5 text-slate-300 transition-transform duration-300 shrink-0 ${showProducts ? "rotate-180 text-emerald-500" : "group-hover:text-emerald-400"}`} />
@@ -298,6 +305,7 @@ export default function Sale({
             <AnimatePresence>
               {showProducts && (
                 <motion.div
+                  id={fieldId + "-product-options"}
                   initial={{ opacity: 0, y: 12, scale: 0.98 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: 12, scale: 0.98 }}
@@ -359,7 +367,7 @@ export default function Sale({
           <AnimatePresence mode="wait">
             {selectedProduct && (
               <motion.div
-                initial={{ opacity: 0, height: 0 }}
+                initial={embedded ? false : { opacity: 0, height: 0 }}
                 animate={{ opacity: 1, height: "auto" }}
                 exit={{ opacity: 0, height: 0 }}
                 className="overflow-hidden"
@@ -374,13 +382,14 @@ export default function Sale({
                         {selectedProduct.name}
                       </p>
                       <p className="text-[9px] sm:text-[10px] font-black text-emerald-600 uppercase tracking-[0.2em] mt-0.5">
-                        Conversion Depth: {quantity}x {selectedProduct.unit}
+                        {embedded ? "Quantity" : "Conversion Depth"}: {quantity} {selectedProduct.unit}
                       </p>
                     </div>
                   </div>
 
                   <div className="flex items-center gap-2 sm:gap-4 bg-white p-1.5 sm:p-2 rounded-xl sm:rounded-2xl border border-emerald-100 shadow-sm self-end sm:self-auto">
                     <button
+                      aria-label="Decrease quantity"
                       onClick={decrement}
                       className="h-10 w-10 sm:h-11 w-11 rounded-lg sm:rounded-xl hover:bg-slate-50 flex items-center justify-center text-slate-500 transition-colors active:bg-slate-100"
                     >
@@ -390,6 +399,7 @@ export default function Sale({
                       {quantity}
                     </span>
                     <button
+                      aria-label="Increase quantity"
                       onClick={increment}
                       className="h-10 w-10 sm:h-11 w-11 rounded-lg sm:rounded-xl bg-slate-900 text-white flex items-center justify-center shadow-lg shadow-slate-200 transition-transform active:scale-95 hover:bg-emerald-600"
                     >
@@ -404,15 +414,15 @@ export default function Sale({
           {/* Transaction Metadata - Section Header Pattern */}
           <div className="space-y-6 sm:space-y-8">
             <div className="flex items-center gap-4">
-              <span className="text-[10px] sm:text-xs font-bold text-slate-400 uppercase tracking-[0.25em] whitespace-nowrap px-1">Transaction Parameters</span>
+              <span data-insight-group={embedded || undefined} className="text-[10px] sm:text-xs font-bold text-slate-400 uppercase tracking-[0.25em] whitespace-nowrap px-1">{embedded ? "Sale details" : "Transaction Parameters"}</span>
               <div className="h-px w-full bg-slate-100" />
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-8">
               <div className="space-y-2 sm:space-y-3">
-                <label className="block text-[10px] sm:text-xs font-bold text-slate-400 uppercase tracking-[0.2em] pl-1">Legal Structure</label>
+                <label htmlFor={fieldId + "-party-type"} className="block text-[10px] sm:text-xs font-bold text-slate-400 uppercase tracking-[0.2em] pl-1">{embedded ? "Customer type" : "Legal Structure"}</label>
                 <div className="relative">
-                  <select
+                  <select id={fieldId + "-party-type"}
                     value={partyCategory}
                     onChange={e => setPartyCategory(e.target.value as any)}
                     className="w-full h-12 sm:h-14 px-4 sm:px-5 rounded-xl sm:rounded-2xl border border-slate-200 bg-slate-50/50 font-bold text-sm sm:text-base text-slate-900 focus:bg-white focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/5 transition-all outline-none appearance-none"
@@ -425,9 +435,9 @@ export default function Sale({
               </div>
 
               <div className="space-y-2 sm:space-y-3 relative" ref={partyRef}>
-                <label className="block text-[10px] sm:text-xs font-bold text-slate-400 uppercase tracking-[0.2em] pl-1">Beneficiary</label>
-                <input
-                  placeholder="Customer Identity"
+                <label htmlFor={fieldId + "-party"} className="block text-[10px] sm:text-xs font-bold text-slate-400 uppercase tracking-[0.2em] pl-1">{embedded ? "Customer" : "Beneficiary"}</label>
+                <input id={fieldId + "-party"}
+                  placeholder={embedded ? "Customer name" : "Customer Identity"}
                   value={partyName}
                   onChange={(e) => {
                     setPartyName(e.target.value);
@@ -476,8 +486,9 @@ export default function Sale({
               </div>
 
               <div className="space-y-2 sm:space-y-3">
-                <label className="block text-[10px] sm:text-xs font-bold text-slate-400 uppercase tracking-[0.2em] pl-1">Valuation (₹)</label>
+                <label htmlFor={fieldId + "-price"} className="block text-[10px] sm:text-xs font-bold text-slate-400 uppercase tracking-[0.2em] pl-1">{embedded ? "Unit price (₹)" : "Valuation (₹)"}</label>
                 <input
+                  id={fieldId + "-price"}
                   type="text"
                   placeholder="Rate/Unit"
                   value={formatIndianNumber(price)}
@@ -488,9 +499,9 @@ export default function Sale({
 
               {/* Always-visible Fiscal Rate */}
               <div className="space-y-2 sm:space-y-3">
-                <label className="block text-[10px] sm:text-xs font-bold text-slate-400 uppercase tracking-[0.2em] pl-1">Fiscal Rate (GST)</label>
+                <label htmlFor={fieldId + "-gst-rate"} className="block text-[10px] sm:text-xs font-bold text-slate-400 uppercase tracking-[0.2em] pl-1">{embedded ? "GST rate" : "Fiscal Rate (GST)"}</label>
                 <div className="relative">
-                  <select
+                  <select id={fieldId + "-gst-rate"}
                     value={gstRate}
                     onChange={e => setGstRate(Number(e.target.value))}
                     className="w-full h-12 sm:h-14 px-4 sm:px-5 rounded-xl sm:rounded-2xl border border-slate-200 bg-slate-50/50 font-bold text-sm sm:text-base text-slate-900 outline-none focus:border-emerald-500 appearance-none focus:bg-white transition-all"
@@ -512,8 +523,8 @@ export default function Sale({
                   className="md:col-span-3 grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6"
                 >
                   <div className="space-y-2 sm:space-y-3">
-                    <label className="block text-[10px] sm:text-xs font-bold text-slate-400 uppercase tracking-[0.2em] pl-1">GSTIN</label>
-                    <input
+                    <label htmlFor={fieldId + "-gst-id"} className="block text-[10px] sm:text-xs font-bold text-slate-400 uppercase tracking-[0.2em] pl-1">GSTIN</label>
+                    <input id={fieldId + "-gst-id"}
                       placeholder="Tax Identifier"
                       value={taxId}
                       onChange={e => setTaxId(e.target.value.toUpperCase())}
@@ -521,8 +532,8 @@ export default function Sale({
                     />
                   </div>
                   <div className="space-y-2 sm:space-y-3">
-                    <label className="block text-[10px] sm:text-xs font-bold text-slate-400 uppercase tracking-[0.2em] pl-1">Region</label>
-                    <input
+                    <label htmlFor={fieldId + "-state"} className="block text-[10px] sm:text-xs font-bold text-slate-400 uppercase tracking-[0.2em] pl-1">{embedded ? "State" : "Region"}</label>
+                    <input id={fieldId + "-state"}
                       placeholder="State Code"
                       value={partyState}
                       onChange={e => setPartyState(e.target.value)}
@@ -530,9 +541,9 @@ export default function Sale({
                     />
                   </div>
                   <div className="space-y-2 sm:space-y-3">
-                    <label className="block text-[10px] sm:text-xs font-bold text-slate-400 uppercase tracking-[0.2em] pl-1">Settlement</label>
+                    <label htmlFor={fieldId + "-terms"} className="block text-[10px] sm:text-xs font-bold text-slate-400 uppercase tracking-[0.2em] pl-1">{embedded ? "Payment terms" : "Settlement"}</label>
                     <div className="relative">
-                      <select
+                      <select id={fieldId + "-terms"}
                         value={paymentTerms}
                         onChange={e => setPaymentTerms(e.target.value)}
                         className="w-full h-12 sm:h-14 px-4 sm:px-5 rounded-xl sm:rounded-2xl border border-slate-200 bg-slate-50/50 font-bold text-sm sm:text-base text-slate-900 outline-none focus:border-emerald-500 appearance-none focus:bg-white transition-all"
@@ -551,8 +562,8 @@ export default function Sale({
               )}
 
               <div className="md:col-span-2 space-y-2 sm:space-y-3">
-                <label className="block text-[10px] sm:text-xs font-bold text-slate-400 uppercase tracking-[0.2em] pl-1">Strategic Annotations</label>
-                <textarea
+                <label htmlFor={fieldId + "-notes"} className="block text-[10px] sm:text-xs font-bold text-slate-400 uppercase tracking-[0.2em] pl-1">{embedded ? "Notes" : "Strategic Annotations"}</label>
+                <textarea id={fieldId + "-notes"}
                   placeholder="Deployment context for audit trail..."
                   value={notes}
                   onChange={e => setNotes(e.target.value)}
@@ -561,8 +572,8 @@ export default function Sale({
               </div>
 
               <div className="space-y-2 sm:space-y-3">
-                <label className="block text-[10px] sm:text-xs font-bold text-slate-400 uppercase tracking-[0.2em] pl-1">Conversion Date</label>
-                <input
+                <label htmlFor={fieldId + "-date"} className="block text-[10px] sm:text-xs font-bold text-slate-400 uppercase tracking-[0.2em] pl-1">{embedded ? "Sale date" : "Conversion Date"}</label>
+                <input id={fieldId + "-date"}
                   type="date"
                   value={date}
                   onChange={(e) => setDate(e.target.value)}
@@ -574,8 +585,8 @@ export default function Sale({
         </div>
 
         {/* Footer actions */}
-        <div className="px-5 py-6 sm:px-10 sm:py-10 border-t border-slate-100 bg-slate-50/50 flex flex-col sm:flex-row items-center justify-between gap-4 sm:gap-6">
-          <div className="flex items-center gap-3">
+        <div className={embedded ? "mt-5 flex justify-end" : "px-5 py-6 sm:px-10 sm:py-10 border-t border-slate-100 bg-slate-50/50 flex flex-col sm:flex-row items-center justify-between gap-4 sm:gap-6"}>
+          {!embedded && <div className="flex items-center gap-3">
             <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-emerald-100 flex items-center justify-center">
               <Sparkles className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-600 animate-pulse" />
             </div>
@@ -583,9 +594,11 @@ export default function Sale({
               <p className="text-xs sm:text-sm font-bold text-slate-900">Conversion Synced</p>
               <p className="text-[9px] sm:text-[10px] font-bold text-slate-400 uppercase tracking-widest">Global revenue hub impact live</p>
             </div>
-          </div>
+          </div>}
 
           <button
+            type="button"
+            data-insight-primary={embedded || undefined}
             onClick={removeStock}
             disabled={loading}
             className="
@@ -600,7 +613,7 @@ export default function Sale({
             "
           >
             <span className="relative z-10 flex items-center justify-center gap-3">
-              {loading ? "Processing..." : "Execute Sale"}
+              {loading ? "Saving…" : embedded ? "Save sale" : "Execute Sale"}
               <div className="w-4 h-4 sm:w-5 sm:h-5 rounded bg-white/20 flex items-center justify-center group-hover:bg-white/40 transition-colors">
                 <ChevronDown className="w-3 h-3 -rotate-90" />
               </div>

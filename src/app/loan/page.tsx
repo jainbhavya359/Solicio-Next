@@ -1,15 +1,12 @@
+import type { Metadata } from "next";
 import Loan from "@/src/components/Loan";
-import Header from "@/src/components/layout/Header";
-import Footer from "@/src/components/layout/Footer";
+import { MarketingShell } from "@/src/components/home/HomeChrome";
 
-export default function loanPage() {
-    return (
-        <div className="bg-slate-50 min-h-screen flex flex-col">
-            <Header />
-            <main className="flex-grow pt-20">
-                <Loan />
-            </main>
-            <Footer />
-        </div>
-    );
+export const metadata: Metadata = {
+  title: "Loans & Credit | Solicio",
+  description: "Estimate a credit score, calculate a monthly loan payment, and record the terms of an existing loan.",
+};
+
+export default function LoanPage() {
+  return <MarketingShell page="loan"><Loan /></MarketingShell>;
 }

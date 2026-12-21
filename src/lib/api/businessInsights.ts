@@ -1,18 +1,14 @@
-import axios from "axios";
+export async function fetchInsight<T>(
+  path: string,
+  email: string,
+  signal: AbortSignal,
+  date?: string,
+): Promise<T> {
+  const query = new URLSearchParams({ email });
+  if (date) query.set("date", date);
 
-export async function fetchBusinessInsights(email: string) {
-  const [lowStock, cashFlow, slowMoving, stockReport] =
-    await Promise.all([
-      axios.get("/api/low-stock", { params: { email } }),
-      axios.get("/api/cash-flow", { params: { email } }),
-      axios.get("/api/health/stock-movement", { params: { email } }),
-      axios.get("/api/inventory", { params: { email } }),
-    ]);
-
-  return {
-    lowStock: lowStock.data,
-    cashFlow: cashFlow.data,
-    slowMoving: slowMoving.data,
-    stockReport: stockReport.data,
-  };
+  const separator = path.includes("?") ? "&" : "?";
+  const response = await fetch(`${path}${separator}${query}`, { signal, cache: "no-store" });
+  if (!response.ok) throw new Error(`Unable to load ${path} (${response.status})`);
+  return response.json() as Promise<T>;
 }

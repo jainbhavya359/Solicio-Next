@@ -29,7 +29,7 @@ export const Service_data = [
         title: "Business Insights",
         to: "/businessInsights",
         description:
-            "Daily insights that tell you what’s happening in your business and what needs attention right now.",
+            "Review sales trends, low-stock alerts, and outstanding receivables.",
         accent: "from-indigo-500 to-violet-500",
         tag: "Intelligence"
     },
@@ -39,7 +39,7 @@ export const Service_data = [
         title: "Inventory & Sales",
         to: "/inventory",
         description:
-            "Track purchases, sales, stock levels, and profit movement—without complex accounting.",
+            "Record sales and purchases, check stock levels, and review inventory value.",
         accent: "from-emerald-500 to-teal-500",
         tag: "Logistics"
     },
@@ -49,7 +49,7 @@ export const Service_data = [
         title: "Loans & Credit Health",
         to: "/loan",
         description:
-            "Manage loans, understand credit score impact, and discover affordable funding options.",
+            "Track loans and repayments, and explore funding options for your business.",
         accent: "from-orange-500 to-amber-500",
         tag: "Funding"
     },
@@ -59,18 +59,9 @@ export const Service_data = [
         title: "Business Knowledge",
         to: "/business",
         description:
-            "Clear explanations of business terms, processes, and decisions—made for non-experts.",
+            "Read guides to business operations, finances, and management.",
         accent: "from-blue-500 to-cyan-500",
         tag: "Education"
-    },
-
-    {
-        img: "/business-network_.png",
-        title: "Local Business Network",
-        description:
-            "Connect with nearby wholesalers, suppliers, and partners you can trust.",
-        accent: "from-pink-500 to-rose-500",
-        tag: "B2B Sync"
     },
 
     {
@@ -78,7 +69,7 @@ export const Service_data = [
         title: "Licenses & Compliance",
         to: "/licenses",
         description:
-            "Stay compliant with reminders and guidance for licenses, renewals, and certificates.",
+            "Organize your license records and check when they expire.",
         accent: "from-yellow-500 to-amber-600",
         tag: "Compliance"
     },
@@ -88,8 +79,15 @@ export const Service_data = [
         title: "Growth & Marketing",
         to: "/marketing",
         description:
-            "Simple tools to grow visibility, reach new customers, and build your brand online.",
+            "Explore ways to reach customers, improve local visibility, and grow online.",
         accent: "from-fuchsia-500 to-purple-500",
         tag: "Growth"
+    },
+    {
+        img: "/business-network_.png",
+        title: "Local Business Network",
+        description: "Discover nearby suppliers and business partners.",
+        accent: "from-pink-500 to-rose-500",
+        tag: "B2B Sync"
     },
 ];

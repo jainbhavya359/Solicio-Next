@@ -91,7 +91,7 @@ export async function POST(req: NextRequest) {
         $inc: updateField,
         $set: { lastTransactionDate: txDate },
       },
-      { new: true, session }
+      { returnDocument: "after", session }
     );
 
     if (!updatedParty) {

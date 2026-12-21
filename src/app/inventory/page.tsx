@@ -1,12 +1,16 @@
-import Inventory from "@/src/components/Inventory";
+import type { Metadata } from "next";
 import { Suspense } from "react";
+import Inventory, { InventoryLoading } from "@/src/components/Inventory";
+
+export const metadata: Metadata = {
+  title: "Inventory & Sales | Solicio",
+  description: "Check stock levels, record purchases and sales, and review stock history and financial reports.",
+};
 
 export default function InventoryPage() {
-    return (
-        <div className="bg-white text-slate-900 antialiased">
-            <Suspense fallback={<div className="min-h-screen flex items-center justify-center font-bold text-slate-400">Loading Inventory...</div>}>
-                <Inventory />
-            </Suspense>
-        </div>
-    )
+  return (
+    <Suspense fallback={<InventoryLoading />}>
+      <Inventory />
+    </Suspense>
+  );
 }

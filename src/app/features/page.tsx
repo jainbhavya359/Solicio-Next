@@ -1,10 +1,11 @@
+import type { Metadata } from "next";
 import Services from "@/src/components/Services";
-import {Service_data} from "@/src/utils/store"
 
-export default function ServicesPage(){
-    return(
-        <div className="bg-white text-slate-900 antialiased">
-            <Services service_data={Service_data}/>
-        </div>
-    );
+export const metadata: Metadata = {
+  title: "Features | Solicio",
+  description: "Explore Solicio’s tools for inventory, sales, business insights, loans, licenses, and marketing.",
+};
+
+export default function FeaturesPage() {
+  return <Services />;
 }
