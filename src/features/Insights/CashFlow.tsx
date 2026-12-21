@@ -1,4 +1,6 @@
-import { ArrowRight, CheckCircle, AlertTriangle } from "lucide-react";
+import Link from "next/link";
+import { AlertTriangle, ArrowUpRight, CheckCircle2 } from "lucide-react";
+import styles from "@/src/features/dashboard/Dashboard.module.css";
 
 export interface CashFlowData {
   purchases: number;
@@ -13,80 +15,72 @@ export default function CashFlowWatch({ data }: { data?: CashFlowData | null }) 
   const net = data.sales - data.purchases;
 
   return (
-    <section className="h-full bg-white rounded-2xl sm:rounded-3xl border border-slate-200 p-4 sm:p-8 shadow-sm hover:shadow-md transition-shadow flex flex-col">
-      {/* HEADER */}
-      <div className="flex items-start justify-between mb-4 sm:mb-6">
-        <div className="flex items-center gap-3 sm:gap-4">
-          <div className={`p-2 sm:p-3 rounded-xl ${isHealthy ? "bg-emerald-100 text-emerald-600" : "bg-amber-100 text-amber-600"}`}>
+    <section className={styles.subCard} aria-label="Cash flow summary">
+      <div className={styles.panelHeader}>
+        <div className={styles.panelHeaderLeft}>
+          <span className={styles.iconTile} data-tone={isHealthy ? "positive" : "warning"}>
             {isHealthy ? (
-              <CheckCircle className="w-5 h-5 sm:w-6 sm:h-6" />
+              <CheckCircle2 size={20} aria-hidden="true" />
             ) : (
-              <AlertTriangle className="w-5 h-5 sm:w-6 sm:h-6" />
+              <AlertTriangle size={20} aria-hidden="true" />
             )}
-          </div>
-          <div className="hidden sm:block">
-            <h3 className="text-xl font-bold text-slate-900">Cash Flow</h3>
-            <p className="text-sm text-slate-500 mt-1">
+          </span>
+          <div>
+            <h3 className={styles.panelTitle}>Cash flow</h3>
+            <p className={styles.panelSubtitle}>
               Net {isHealthy ? "positive" : "negative"} for {data.period.toLowerCase()}
             </p>
           </div>
-          {/* Mobile Text */}
-          <div className="block sm:hidden">
-            <h3 className="text-sm font-bold text-slate-900 leading-tight">Cash Analysis</h3>
-            <p className="text-[10px] text-slate-500 font-medium">{isHealthy ? "Net Positive" : "Net Negative"}</p>
+        </div>
+
+        <Link href="/transactions" className={styles.quietButton}>
+          Details
+          <ArrowUpRight size={15} aria-hidden="true" />
+        </Link>
+      </div>
+
+      <div className={styles.panelBody} style={{ display: "grid", gap: 12, flex: 1 }}>
+        <div className={styles.metricTileStage}>
+          <span className={styles.metricLabel}>Net cash flow</span>
+          <span
+            className={styles.metricValue}
+            style={{ fontSize: "clamp(1.45rem, 2.6vw, 2.15rem)" }}
+          >
+            {net >= 0 ? "+" : "-"}₹{Math.abs(net).toLocaleString("en-IN")}
+          </span>
+        </div>
+
+        <div className={styles.healthBreakdownGrid} style={{ marginTop: 0 }}>
+          <div className={styles.metricTile}>
+            <span className={styles.metricLabel}>Inflow (sales)</span>
+            <span className={styles.metricValue} style={{ color: "var(--brand)" }}>
+              ₹{data.sales.toLocaleString("en-IN")}
+            </span>
+          </div>
+          <div className={styles.metricTile}>
+            <span className={styles.metricLabel}>Outflow (purchases)</span>
+            <span className={styles.metricValue} style={{ color: "var(--risk)" }}>
+              ₹{data.purchases.toLocaleString("en-IN")}
+            </span>
           </div>
         </div>
-
-        <a
-          href="/transactions"
-          className="group flex items-center gap-1 sm:gap-2 text-xs sm:text-sm font-semibold text-slate-400 hover:text-indigo-600 transition-colors"
-        >
-          Details
-          <ArrowRight className="w-3 h-3 sm:w-4 sm:h-4 transition-transform group-hover:translate-x-1" />
-        </a>
       </div>
 
-      {/* METRICS */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-6 mb-4 sm:mb-6">
-        <div className="p-3 sm:p-4 rounded-xl sm:rounded-2xl bg-slate-50 border border-slate-100">
-          <p className="text-[10px] sm:text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1 sm:mb-2">Inflow</p>
-          <p className="text-sm sm:text-lg font-bold text-emerald-600 truncate">
-            ₹{data.sales.toLocaleString('en-IN')}
-          </p>
-        </div>
-
-        <div className="p-3 sm:p-4 rounded-xl sm:rounded-2xl bg-slate-50 border border-slate-100">
-          <p className="text-[10px] sm:text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1 sm:mb-2">Outflow</p>
-          <p className="text-sm sm:text-lg font-bold text-rose-600 truncate">
-            ₹{data.purchases.toLocaleString('en-IN')}
-          </p>
-        </div>
-
-        <div className={`col-span-2 sm:col-span-1 p-3 sm:p-4 rounded-xl sm:rounded-2xl border ${isHealthy ? "bg-emerald-50 border-emerald-100" : "bg-amber-50 border-amber-100"}`}>
-          <p className={`text-[10px] sm:text-xs font-semibold uppercase tracking-wider mb-1 sm:mb-2 ${isHealthy ? "text-emerald-700" : "text-amber-700"}`}>
-            Net Cash
-          </p>
-          <p className={`text-base sm:text-lg font-bold ${isHealthy ? "text-emerald-700" : "text-amber-700"}`}>
-            {net >= 0 ? "+" : "-"}₹{Math.abs(net).toLocaleString('en-IN')}
-          </p>
-        </div>
-      </div>
-
-      {/* FOOTER MESSAGE */}
-      <div className={`mt-auto flex items-start sm:items-center gap-2 text-xs sm:text-sm font-medium ${isHealthy ? "text-emerald-600" : "text-amber-600"}`}>
-        {isHealthy ? (
-          <>
-            <CheckCircle className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 mt-0.5 sm:mt-0" />
-            <span>Healthy cash flow. Spending is under control.</span>
-          </>
-        ) : (
-          <>
-            <AlertTriangle className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 mt-0.5 sm:mt-0" />
-            <span>Attention: Outflow exceeds inflow this period.</span>
-          </>
-        )}
+      <div className={styles.panelFooter} data-tone={isHealthy ? "positive" : "warning"}>
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+          {isHealthy ? (
+            <>
+              <CheckCircle2 size={16} aria-hidden="true" />
+              Healthy cash flow. Spending is within inflow.
+            </>
+          ) : (
+            <>
+              <AlertTriangle size={16} aria-hidden="true" />
+              Outflow exceeds inflow for this period.
+            </>
+          )}
+        </span>
       </div>
     </section>
   );
 }
-

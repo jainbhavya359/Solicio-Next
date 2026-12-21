@@ -3,6 +3,7 @@ import { formatLocalDateYMD } from "@/src/utils/dates";
 import type { CashFlowData } from "@/src/features/Insights/CashFlow";
 import type { BusinessHealthData } from "@/src/features/health/BusinessHealthCard";
 import type { SlowMovingItem } from "@/src/features/Insights/SlowMovingStockView";
+import type { SalesInsightData } from "@/src/features/Insights/SalesTrendInsightsCard";
 
 function percentChange(current: number, previous: number) {
   if (previous === 0 && current === 0) return 0;
@@ -17,13 +18,14 @@ export interface DashboardKPIs {
   orders: { value: number; pct: number };
 }
 
-export interface SalesTrendPayload {
+export interface SalesTrendPayload extends SalesInsightData {
   summary?: {
     totalSales?: number;
+    avgDailySales?: number;
     orderCount?: number;
     [key: string]: unknown;
   };
-  timeline?: Array<{ sales: number; [key: string]: unknown }>;
+  timeline?: Array<{ date: string; sales: number; profit?: number; [key: string]: unknown }>;
   [key: string]: unknown;
 }
 

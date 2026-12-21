@@ -6,6 +6,7 @@ import styles from "./Homepage.module.css";
 export function CTASection() {
   return (
     <section className={styles.cta} aria-labelledby="cta-title">
+      <span className={styles.ctaWatermark} aria-hidden="true">Solicio</span>
       <div className={`${styles.container} ${styles.ctaInner}`}>
         <div>
           <h2 id="cta-title">Start with today’s numbers.</h2>
