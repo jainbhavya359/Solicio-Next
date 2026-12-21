@@ -15,6 +15,7 @@ import {
   ChevronRight,
   CreditCard,
   Home,
+  Landmark,
   LayoutGrid,
   LogOut,
   Menu,
@@ -75,6 +76,7 @@ const CompanyProfileForm = dynamic(() => import("./CompanyProfileForm"));
 const StockHistory = dynamic(() => import("../stock/StockHistory"));
 const SalesReport = dynamic(() => import("../stock/SalesReport"));
 const ActiveLoans = dynamic(() => import("../loan_licenses/ActiveLoans"));
+const BooksWorkspace = dynamic(() => import("../books/BooksWorkspace"));
 
 // Apply saved theme before paint so direct visits match (root), features, inventory, loan, and businessInsights.
 const restoreTheme = `
@@ -90,6 +92,7 @@ const navItems = [
   { id: "overview", label: "Overview", icon: LayoutGrid },
   { id: "inventory", label: "Inventory", icon: Package },
   { id: "finance", label: "Finance", icon: TrendingUp },
+  { id: "books", label: "Books", icon: Landmark },
   { id: "ledger", label: "Ledger", icon: BookOpen },
   { id: "loans", label: "Loans & licenses", icon: CreditCard },
   { id: "parties", label: "Parties", icon: Users },
@@ -109,6 +112,10 @@ const sectionInfo: Record<string, { title: string; subtitle: string }> = {
   finance: {
     title: "Finance",
     subtitle: "Profitability statements and net cash movement.",
+  },
+  books: {
+    title: "Books of accounts",
+    subtitle: "Purchase register (GSTR-2B ready), sales register, cash & bank book, day book, and GST summary.",
   },
   ledger: {
     title: "Ledger",
@@ -658,6 +665,13 @@ export default function Dashboard() {
               <section id="finance" className={styles.sectionStack}>
                 <ProfitLossReport />
                 <CashFlowWatch data={overviewData?.cashFlow} />
+              </section>
+            )}
+
+            {/* BOOKS SECTION */}
+            {activeSection === "books" && (
+              <section id="books" className={styles.sectionStack}>
+                {email && <BooksWorkspace email={email} />}
               </section>
             )}
 
