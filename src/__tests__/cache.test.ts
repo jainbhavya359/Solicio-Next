@@ -1,19 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const mockGet = vi.fn();
-const mockSet = vi.fn();
-const mockDel = vi.fn();
+const { mockGet, mockSet, mockDel, mockRedisConstructor } = vi.hoisted(() => {
+  const get = vi.fn();
+  const set = vi.fn();
+  const del = vi.fn();
+  const ctor = vi.fn().mockImplementation(() => ({ get, set, del }));
+  return { mockGet: get, mockSet: set, mockDel: del, mockRedisConstructor: ctor };
+});
 
 vi.mock("@upstash/redis", () => ({
-  Redis: vi.fn().mockImplementation(() => ({
-    get: mockGet,
-    set: mockSet,
-    del: mockDel,
-  })),
+  Redis: mockRedisConstructor,
 }));
 
 import {
   CACHE_KEYS,
+  cacheHeaders,
   getOrSetCache,
   invalidateCache,
   isRedisConfigured,
@@ -54,10 +55,36 @@ describe("Upstash Redis cache layer", () => {
 
     const res = await getOrSetCache("solicio:biz:a@b.com:company-profile", 60, loader);
 
-    expect(res).toEqual({ data: { name: "Solicio" }, cacheStatus: "BYPASS" });
+    expect(res).toEqual({
+      data: { name: "Solicio" },
+      cacheStatus: "BYPASS",
+      cacheReason: "missing-both",
+    });
     expect(loader).toHaveBeenCalledTimes(1);
     expect(mockGet).not.toHaveBeenCalled();
     expect(mockSet).not.toHaveBeenCalled();
+  });
+
+  it("strips accidental wrapping quotes and whitespace from Upstash env vars", async () => {
+    process.env.UPSTASH_REDIS_REST_URL = '  "https://example.upstash.io"  ';
+    process.env.UPSTASH_REDIS_REST_TOKEN = '  "my-token"  ';
+    mockGet.mockResolvedValueOnce(["cached"]);
+
+    const res = await getOrSetCache(CACHE_KEYS.tips(), 3600, vi.fn());
+
+    expect(mockRedisConstructor).toHaveBeenCalledWith({
+      url: "https://example.upstash.io",
+      token: "my-token",
+    });
+    expect(res).toEqual({ data: ["cached"], cacheStatus: "HIT" });
+  });
+
+  it("builds safe cache headers with X-Cache-Reason on bypass", () => {
+    expect(cacheHeaders("HIT")).toEqual({ "X-Cache": "HIT" });
+    expect(cacheHeaders("BYPASS", "missing-token")).toEqual({
+      "X-Cache": "BYPASS",
+      "X-Cache-Reason": "missing-token",
+    });
   });
 
   it("returns HIT without calling loader when key exists in Redis", async () => {
@@ -104,8 +131,29 @@ describe("Upstash Redis cache layer", () => {
 
     const res = await getOrSetCache("solicio:biz:a@b.com:loans", 300, loader);
 
-    expect(res).toEqual({ data: { ok: true }, cacheStatus: "BYPASS" });
+    expect(res).toEqual({
+      data: { ok: true },
+      cacheStatus: "BYPASS",
+      cacheReason: "get-error:Error",
+    });
     expect(loader).toHaveBeenCalledTimes(1);
+    warnSpy.mockRestore();
+  });
+
+  it("reports wrongpass safely without leaking token on auth failures", async () => {
+    process.env.UPSTASH_REDIS_REST_URL = "https://example.upstash.io";
+    process.env.UPSTASH_REDIS_REST_TOKEN = "bad-token";
+    mockGet.mockRejectedValueOnce(new Error("WRONGPASS invalid or missing auth token"));
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const loader = vi.fn().mockResolvedValue({ ok: true });
+
+    const res = await getOrSetCache("solicio:biz:a@b.com:loans", 300, loader);
+
+    expect(res).toEqual({
+      data: { ok: true },
+      cacheStatus: "BYPASS",
+      cacheReason: "get-error:wrongpass",
+    });
     warnSpy.mockRestore();
   });
 

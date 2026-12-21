@@ -1,6 +1,6 @@
 import connect from "@/src/dbConfig/dbConnection";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
-import { CACHE_KEYS, CACHE_TTL, getOrSetCache, invalidateCache } from "@/src/lib/cache/redis";
+import { CACHE_KEYS, CACHE_TTL, cacheHeaders, getOrSetCache, invalidateCache } from "@/src/lib/cache/redis";
 import { Party } from "@/src/models/PartyModel";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -85,10 +85,12 @@ export async function GET(req: NextRequest) {
       })
         .sort({ updatedAt: -1 })
         .lean();
-      return NextResponse.json(parties, { headers: { "X-Cache": "BYPASS" } });
+      return NextResponse.json(parties, {
+        headers: cacheHeaders("BYPASS", "search-query"),
+      });
     }
 
-    const { data: parties, cacheStatus } = await getOrSetCache(
+    const { data: parties, cacheStatus, cacheReason } = await getOrSetCache(
       CACHE_KEYS.parties(email),
       CACHE_TTL.parties,
       async () => {
@@ -97,7 +99,9 @@ export async function GET(req: NextRequest) {
       }
     );
 
-    return NextResponse.json(parties, { headers: { "X-Cache": cacheStatus } });
+    return NextResponse.json(parties, {
+      headers: cacheHeaders(cacheStatus, cacheReason),
+    });
   } catch (error) {
     console.error("Fetch Parties Error:", error);
     return NextResponse.json(

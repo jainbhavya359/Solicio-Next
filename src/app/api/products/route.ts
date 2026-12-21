@@ -2,7 +2,7 @@ import connect from "@/src/dbConfig/dbConnection";
 import { Products } from "@/src/models/ProductModel";
 import { calculateCompositeStockFromMap } from "@/src/utils/compositeStock";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
-import { CACHE_KEYS, CACHE_TTL, getOrSetCache, invalidateCache } from "@/src/lib/cache/redis";
+import { CACHE_KEYS, CACHE_TTL, cacheHeaders, getOrSetCache, invalidateCache } from "@/src/lib/cache/redis";
 import { roundMoney } from "@/src/utils/money";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -14,7 +14,7 @@ export async function GET(request: NextRequest) {
     if (!authResult.ok) return authResult.response;
     const email = authResult.email;
 
-    const { data: enriched, cacheStatus } = await getOrSetCache(
+    const { data: enriched, cacheStatus, cacheReason } = await getOrSetCache(
       CACHE_KEYS.products(email),
       CACHE_TTL.products,
       async () => {
@@ -41,7 +41,7 @@ export async function GET(request: NextRequest) {
     );
 
     return NextResponse.json(enriched, {
-      headers: { "X-Cache": cacheStatus },
+      headers: cacheHeaders(cacheStatus, cacheReason),
     });
   } catch (error) {
     console.error("Products GET error:", error);

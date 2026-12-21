@@ -1,11 +1,11 @@
 import connect from "@/src/dbConfig/dbConnection";
-import { CACHE_KEYS, CACHE_TTL, getOrSetCache } from "@/src/lib/cache/redis";
+import { CACHE_KEYS, CACHE_TTL, cacheHeaders, getOrSetCache } from "@/src/lib/cache/redis";
 import Tips from "@/src/models/TipsModel";
 import { NextResponse } from "next/server";
 
 export async function GET() {
   try {
-    const { data: allTips, cacheStatus } = await getOrSetCache(
+    const { data: allTips, cacheStatus, cacheReason } = await getOrSetCache(
       CACHE_KEYS.tips(),
       CACHE_TTL.tips,
       async () => {
@@ -14,8 +14,10 @@ export async function GET() {
       }
     );
 
+    const headers = cacheHeaders(cacheStatus, cacheReason);
+
     if (!allTips || allTips.length === 0) {
-      return NextResponse.json({ error: "Invalid Tip" }, { status: 400 });
+      return NextResponse.json({ error: "Invalid Tip" }, { status: 400, headers });
     }
 
     const randomTip = allTips[Math.floor(Math.random() * allTips.length)];
@@ -26,7 +28,7 @@ export async function GET() {
         success: true,
         data: [randomTip],
       },
-      { headers: { "X-Cache": cacheStatus } }
+      { headers }
     );
   } catch (err) {
     console.error("Tips API error:", err);

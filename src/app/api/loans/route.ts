@@ -1,6 +1,6 @@
 import connect from "@/src/dbConfig/dbConnection";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
-import { CACHE_KEYS, CACHE_TTL, getOrSetCache, invalidateCache } from "@/src/lib/cache/redis";
+import { CACHE_KEYS, CACHE_TTL, cacheHeaders, getOrSetCache, invalidateCache } from "@/src/lib/cache/redis";
 import Loan from "@/src/models/LoanModel";
 import { calculateEMI } from "@/src/utils/emiCal";
 import { NextRequest, NextResponse } from "next/server";
@@ -13,7 +13,7 @@ export async function GET(req: NextRequest) {
     if (!authResult.ok) return authResult.response;
     const { email } = authResult;
 
-    const { data: loans, cacheStatus } = await getOrSetCache(
+    const { data: loans, cacheStatus, cacheReason } = await getOrSetCache(
       CACHE_KEYS.loans(email),
       CACHE_TTL.loans,
       async () => {
@@ -45,7 +45,9 @@ export async function GET(req: NextRequest) {
       };
     });
 
-    return NextResponse.json(enriched, { headers: { "X-Cache": cacheStatus } });
+    return NextResponse.json(enriched, {
+      headers: cacheHeaders(cacheStatus, cacheReason),
+    });
   } catch (err) {
     console.error("Loans GET error:", err);
     return NextResponse.json({ error: "Failed to load loans" }, { status: 500 });

@@ -1,7 +1,7 @@
 import connect from "@/src/dbConfig/dbConnection";
 import License from "@/src/models/LicensesModel";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
-import { CACHE_KEYS, CACHE_TTL, getOrSetCache, invalidateCache } from "@/src/lib/cache/redis";
+import { CACHE_KEYS, CACHE_TTL, cacheHeaders, getOrSetCache, invalidateCache } from "@/src/lib/cache/redis";
 import { NextRequest, NextResponse } from "next/server";
 
 export async function POST(req: NextRequest) {
@@ -55,7 +55,7 @@ export async function GET(req: NextRequest) {
     if (!authResult.ok) return authResult.response;
 
     const email = authResult.email;
-    const { data: licenses, cacheStatus } = await getOrSetCache(
+    const { data: licenses, cacheStatus, cacheReason } = await getOrSetCache(
       CACHE_KEYS.licenses(email),
       CACHE_TTL.licenses,
       async () => {
@@ -64,7 +64,9 @@ export async function GET(req: NextRequest) {
       }
     );
 
-    return NextResponse.json(licenses, { headers: { "X-Cache": cacheStatus } });
+    return NextResponse.json(licenses, {
+      headers: cacheHeaders(cacheStatus, cacheReason),
+    });
   } catch (error) {
     console.error("Get licenses error:", error);
     return NextResponse.json(

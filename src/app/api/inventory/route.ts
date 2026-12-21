@@ -1,6 +1,6 @@
 import connect from "@/src/dbConfig/dbConnection";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
-import { CACHE_KEYS, CACHE_TTL, getOrSetCache } from "@/src/lib/cache/redis";
+import { CACHE_KEYS, CACHE_TTL, cacheHeaders, getOrSetCache } from "@/src/lib/cache/redis";
 import { Products } from "@/src/models/ProductModel";
 import { calculateCompositeStockFromMap } from "@/src/utils/compositeStock";
 import { roundMoney } from "@/src/utils/money";
@@ -15,7 +15,7 @@ export async function GET(req: NextRequest) {
     if (!authResult.ok) return authResult.response;
     const { email } = authResult;
 
-    const { data: payload, cacheStatus } = await getOrSetCache(
+    const { data: payload, cacheStatus, cacheReason } = await getOrSetCache(
       CACHE_KEYS.inventory(email),
       CACHE_TTL.inventory,
       async () => {
@@ -95,7 +95,9 @@ export async function GET(req: NextRequest) {
       }
     );
 
-    return NextResponse.json(payload, { headers: { "X-Cache": cacheStatus } });
+    return NextResponse.json(payload, {
+      headers: cacheHeaders(cacheStatus, cacheReason),
+    });
   } catch (err) {
     console.error("Inventory API error:", err);
     return NextResponse.json({ error: "Failed to load inventory" }, { status: 500 });

@@ -1,7 +1,7 @@
 import connect from "@/src/dbConfig/dbConnection";
 import { CompanyProfile } from "@/src/models/CompanyProfileModel";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
-import { CACHE_KEYS, CACHE_TTL, getOrSetCache, invalidateCache } from "@/src/lib/cache/redis";
+import { CACHE_KEYS, CACHE_TTL, cacheHeaders, getOrSetCache, invalidateCache } from "@/src/lib/cache/redis";
 import { NextRequest, NextResponse } from "next/server";
 
 export async function POST(req: NextRequest) {
@@ -57,7 +57,7 @@ export async function GET(req: NextRequest) {
     if (!authResult.ok) return authResult.response;
 
     const email = authResult.email;
-    const { data: profile, cacheStatus } = await getOrSetCache(
+    const { data: profile, cacheStatus, cacheReason } = await getOrSetCache(
       CACHE_KEYS.companyProfile(email),
       CACHE_TTL.companyProfile,
       async () => {
@@ -67,7 +67,7 @@ export async function GET(req: NextRequest) {
     );
 
     return NextResponse.json(profile, {
-      headers: { "X-Cache": cacheStatus },
+      headers: cacheHeaders(cacheStatus, cacheReason),
     });
   } catch (err) {
     console.error("Company profile GET error:", err);

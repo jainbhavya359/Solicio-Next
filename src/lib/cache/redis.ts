@@ -1,42 +1,84 @@
 import { Redis } from "@upstash/redis";
 
 /**
- * Shared Upstash Redis client (HTTP REST — safe for serverless / Edge / Next.js Route Handlers).
- *
- * Returns `null` when `UPSTASH_REDIS_REST_URL` or `UPSTASH_REDIS_REST_TOKEN` is not configured,
- * so the app seamlessly falls back to MongoDB without crashing in local dev, CI, or tests.
+ * Clean environment variable values copied from `.env` files or dashboards:
+ * trims surrounding whitespace/newlines and strips accidental wrapping quotes.
  */
-let cachedClient: Redis | null | undefined;
+function cleanEnvValue(value: string | undefined): string | undefined {
+  const trimmed = value?.trim();
+  if (!trimmed) return undefined;
+  const unquoted = trimmed.replace(/^["']+|["']+$/g, "").trim();
+  return unquoted || undefined;
+}
 
-export function getRedis(): Redis | null {
-  if (cachedClient !== undefined) return cachedClient;
+interface RedisClientState {
+  fingerprint: string;
+  client: Redis;
+}
 
-  const url = process.env.UPSTASH_REDIS_REST_URL?.trim();
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
+let cachedState: RedisClientState | null = null;
 
-  if (!url || !token) {
-    cachedClient = null;
-    return null;
+type RedisLookup =
+  | { ok: true; client: Redis }
+  | { ok: false; reason: string };
+
+function resolveRedis(): RedisLookup {
+  const url = cleanEnvValue(process.env.UPSTASH_REDIS_REST_URL);
+  const token = cleanEnvValue(process.env.UPSTASH_REDIS_REST_TOKEN);
+
+  if (!url && !token) return { ok: false, reason: "missing-both" };
+  if (!url) return { ok: false, reason: "missing-url" };
+  if (!token) return { ok: false, reason: "missing-token" };
+
+  const fingerprint = `${url}|${token}`;
+  if (cachedState?.fingerprint === fingerprint) {
+    return { ok: true, client: cachedState.client };
   }
 
-  cachedClient = new Redis({ url, token });
-  return cachedClient;
+  try {
+    const client = new Redis({ url, token });
+    cachedState = { fingerprint, client };
+    return { ok: true, client };
+  } catch (err) {
+    const errName = err instanceof Error ? err.name : "UnknownError";
+    console.warn(`[cache] Redis client init failed (${errName})`);
+    return { ok: false, reason: `init-error:${errName}` };
+  }
+}
+
+/**
+ * Shared Upstash Redis client (HTTP REST — safe for serverless / Edge / Next.js Route Handlers).
+ *
+ * Returns `null` when `UPSTASH_REDIS_REST_URL` or `UPSTASH_REDIS_REST_TOKEN` is not configured
+ * or invalid, so the app seamlessly falls back to MongoDB without crashing.
+ */
+export function getRedis(): Redis | null {
+  const result = resolveRedis();
+  return result.ok ? result.client : null;
 }
 
 export function isRedisConfigured(): boolean {
   return Boolean(
-    process.env.UPSTASH_REDIS_REST_URL?.trim() &&
-      process.env.UPSTASH_REDIS_REST_TOKEN?.trim()
+    cleanEnvValue(process.env.UPSTASH_REDIS_REST_URL) &&
+      cleanEnvValue(process.env.UPSTASH_REDIS_REST_TOKEN)
   );
 }
 
 /** Test helper to clear the memoized client when env vars change between tests. */
 export function resetRedisClientForTests(): void {
-  cachedClient = undefined;
+  cachedState = null;
 }
 
 function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
+}
+
+function formatSafeErrorReason(prefix: string, err: unknown): string {
+  if (!(err instanceof Error)) return `${prefix}:unknown`;
+  if (err.message.toUpperCase().includes("WRONGPASS")) {
+    return `${prefix}:wrongpass`;
+  }
+  return `${prefix}:${err.name || "Error"}`;
 }
 
 /**
@@ -69,6 +111,21 @@ export type CacheStatus = "HIT" | "MISS" | "BYPASS";
 export interface CachedResult<T> {
   data: T;
   cacheStatus: CacheStatus;
+  cacheReason?: string;
+}
+
+/**
+ * Builds response headers showing cache status (and a safe diagnostic reason on BYPASS).
+ */
+export function cacheHeaders(
+  cacheStatus: CacheStatus,
+  cacheReason?: string
+): Record<string, string> {
+  const headers: Record<string, string> = { "X-Cache": cacheStatus };
+  if (cacheReason) {
+    headers["X-Cache-Reason"] = cacheReason;
+  }
+  return headers;
 }
 
 /**
@@ -80,11 +137,13 @@ export async function getOrSetCache<T>(
   ttlSeconds: number,
   loader: () => Promise<T>
 ): Promise<CachedResult<T>> {
-  const redis = getRedis();
-  if (!redis) {
+  const lookup = resolveRedis();
+  if (!lookup.ok) {
     const data = await loader();
-    return { data, cacheStatus: "BYPASS" };
+    return { data, cacheStatus: "BYPASS", cacheReason: lookup.reason };
   }
+
+  const redis = lookup.client;
 
   try {
     const cached = await redis.get<T>(key);
@@ -92,9 +151,10 @@ export async function getOrSetCache<T>(
       return { data: cached, cacheStatus: "HIT" };
     }
   } catch (err) {
-    console.warn(`[cache] GET failed for key "${key}", falling back to DB:`, err);
+    const reason = formatSafeErrorReason("get-error", err);
+    console.warn(`[cache] GET failed for key "${key}" (${reason}), falling back to DB:`, err);
     const data = await loader();
-    return { data, cacheStatus: "BYPASS" };
+    return { data, cacheStatus: "BYPASS", cacheReason: reason };
   }
 
   const data = await loader();
