@@ -56,6 +56,7 @@ import {
 import { formatLocalDateYMD } from "@/src/utils/dates";
 import type { Loan } from "../loan_licenses/ActiveLoans";
 import type { SelectedStockProduct } from "../stock/StockReport";
+import OnboardingModal, { type CompanyProfileData } from "./OnboardingModal";
 import marketing from "@/src/components/home/Homepage.module.css";
 import styles from "./Dashboard.module.css";
 
@@ -205,6 +206,28 @@ export default function Dashboard() {
   const [inventoryData, setInventoryData] = useState<InventorySummaryPayload | null>(null);
   const [stockHistoryData, setStockHistoryData] = useState<Record<string, unknown>[] | null>(null);
   const [slowMovingData, setSlowMovingData] = useState<SlowMovingDataPayload | null>(null);
+  const [companyProfile, setCompanyProfile] = useState<CompanyProfileData | null>(null);
+  const [showOnboarding, setShowOnboarding] = useState(false);
+
+  // Check first-time onboarding status once per session
+  useEffect(() => {
+    if (!email) return;
+    const controller = new AbortController();
+    axios
+      .get("/api/company-profile", { params: { email }, signal: controller.signal })
+      .then((res) => {
+        const profile = (res.data || null) as CompanyProfileData | null;
+        setCompanyProfile(profile);
+        if (!profile || !profile.onboardingCompleted) {
+          setShowOnboarding(true);
+        }
+      })
+      .catch((err) => {
+        if (axios.isCancel(err)) return;
+        console.error("Failed checking company onboarding status:", err);
+      });
+    return () => controller.abort();
+  }, [email]);
 
   const loadOverview = useCallback(
     async (signal?: AbortSignal) => {
@@ -306,6 +329,19 @@ export default function Dashboard() {
           },
         }}
       />
+
+      {email && showOnboarding && (
+        <OnboardingModal
+          open={showOnboarding}
+          email={email}
+          initialProfile={companyProfile}
+          onSkip={() => setShowOnboarding(false)}
+          onComplete={(profile) => {
+            setCompanyProfile(profile);
+            setShowOnboarding(false);
+          }}
+        />
+      )}
 
       <div className={styles.shell}>
         {/* Mobile Header */}
@@ -584,6 +620,8 @@ export default function Dashboard() {
                       productSetter={setProduct}
                       saleSetter={setNewSale}
                       purchaseSetter={setNewPurchase}
+                      reloadKey={reload ? 1 : 0}
+                      reloadSetter={() => setReload((prev) => !prev)}
                     />
                     <AnimatePresence mode="wait">
                       {newPurchase && (

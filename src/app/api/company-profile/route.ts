@@ -2,6 +2,7 @@ import connect from "@/src/dbConfig/dbConnection";
 import { CompanyProfile } from "@/src/models/CompanyProfileModel";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
 import { CACHE_KEYS, CACHE_TTL, cacheHeaders, getOrSetCache, invalidateCache } from "@/src/lib/cache/redis";
+import { isValidGSTIN, isValidPincode, resolveStateByCode, resolveStateCode } from "@/src/utils/gstCodes";
 import { NextRequest, NextResponse } from "next/server";
 
 export async function POST(req: NextRequest) {
@@ -13,24 +14,77 @@ export async function POST(req: NextRequest) {
 
     if (!payload?.name || !String(payload.name).trim()) {
       return NextResponse.json(
-        { error: "Company name is required" },
+        { error: "Business / trade name is required" },
         { status: 400 }
       );
     }
 
+    const gstRegistered = Boolean(payload.gstRegistered);
+    const rawGstin = payload.gstin ? String(payload.gstin).trim().toUpperCase() : "";
+
+    if (gstRegistered && rawGstin && !isValidGSTIN(rawGstin)) {
+      return NextResponse.json(
+        { error: "Please enter a valid 15-character GSTIN (check digits mismatch)." },
+        { status: 400 }
+      );
+    }
+
+    const rawPincode = payload.pincode ? String(payload.pincode).trim() : "";
+    if (rawPincode && !isValidPincode(rawPincode)) {
+      return NextResponse.json(
+        { error: "Please enter a valid 6-digit Indian pincode." },
+        { status: 400 }
+      );
+    }
+
+    const resolvedStateCode = resolveStateCode({
+      stateCode: payload.stateCode,
+      gstin: rawGstin || undefined,
+      stateName: payload.state,
+    });
+    const resolvedStateName = resolvedStateCode
+      ? resolveStateByCode(resolvedStateCode)?.name || (payload.state ? String(payload.state).trim() : undefined)
+      : payload.state
+        ? String(payload.state).trim()
+        : undefined;
+
     await connect();
 
-    const updateDoc = {
+    const updateDoc: Record<string, unknown> = {
       email,
       name: String(payload.name).trim(),
-      logoUrl: payload.logoUrl ? String(payload.logoUrl) : undefined,
-      address: payload.address ? String(payload.address) : undefined,
-      city: payload.city ? String(payload.city) : undefined,
-      state: payload.state ? String(payload.state) : undefined,
-      pincode: payload.pincode ? String(payload.pincode) : undefined,
-      gstin: payload.gstin ? String(payload.gstin).trim().toUpperCase() : undefined,
-      phone: payload.phone ? String(payload.phone) : undefined,
+      legalName: payload.legalName ? String(payload.legalName).trim() : String(payload.name).trim(),
+      logoUrl: payload.logoUrl ? String(payload.logoUrl).trim() : undefined,
+      address: payload.address ? String(payload.address).trim() : undefined,
+      addressLine2: payload.addressLine2 ? String(payload.addressLine2).trim() : undefined,
+      city: payload.city ? String(payload.city).trim() : undefined,
+      state: resolvedStateName,
+      stateCode: resolvedStateCode || undefined,
+      pincode: rawPincode || undefined,
+      gstRegistered,
+      gstin: gstRegistered ? rawGstin || undefined : undefined,
+      eInvoiceEnabled: gstRegistered ? Boolean(payload.eInvoiceEnabled) : false,
+      phone: payload.phone ? String(payload.phone).trim() : undefined,
+      contactEmail: payload.contactEmail ? String(payload.contactEmail).trim() : undefined,
+      authorizedSignatory: payload.authorizedSignatory
+        ? String(payload.authorizedSignatory).trim()
+        : undefined,
     };
+
+    if (typeof payload.onboardingCompleted === "boolean") {
+      updateDoc.onboardingCompleted = payload.onboardingCompleted;
+    }
+
+    if (payload.bankDetails && typeof payload.bankDetails === "object") {
+      updateDoc.bankDetails = {
+        bankName: payload.bankDetails.bankName ? String(payload.bankDetails.bankName).trim() : undefined,
+        accountHolder: payload.bankDetails.accountHolder ? String(payload.bankDetails.accountHolder).trim() : undefined,
+        accountNumber: payload.bankDetails.accountNumber ? String(payload.bankDetails.accountNumber).trim() : undefined,
+        ifscCode: payload.bankDetails.ifscCode ? String(payload.bankDetails.ifscCode).trim().toUpperCase() : undefined,
+        branch: payload.bankDetails.branch ? String(payload.bankDetails.branch).trim() : undefined,
+        upiId: payload.bankDetails.upiId ? String(payload.bankDetails.upiId).trim() : undefined,
+      };
+    }
 
     const profile = await CompanyProfile.findOneAndUpdate(
       { email },

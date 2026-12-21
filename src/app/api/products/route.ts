@@ -3,6 +3,7 @@ import { Products } from "@/src/models/ProductModel";
 import { calculateCompositeStockFromMap } from "@/src/utils/compositeStock";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
 import { CACHE_KEYS, CACHE_TTL, cacheHeaders, getOrSetCache, invalidateCache } from "@/src/lib/cache/redis";
+import { normalizeUQC } from "@/src/utils/gstCodes";
 import { roundMoney } from "@/src/utils/money";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -58,6 +59,10 @@ export async function POST(request: NextRequest) {
       email: claimedEmail,
       name,
       unit,
+      uqc,
+      hsnCode,
+      isService,
+      cessRate,
       sellingPrice,
       gstRate,
     } = await request.json();
@@ -84,6 +89,10 @@ export async function POST(request: NextRequest) {
           email,
           name: normalizedName,
           unit,
+          uqc: uqc ? String(uqc).trim().toUpperCase() : normalizeUQC(unit),
+          hsnCode: hsnCode ? String(hsnCode).trim() : "",
+          isService: Boolean(isService),
+          cessRate: Number(cessRate || 0),
           quantity: 0,
           sellingPrice: roundMoney(Number(sellingPrice || 0)),
           gstRate: Number(gstRate || 0),
@@ -148,6 +157,10 @@ export async function PUT(request: NextRequest) {
       _id,
       email: claimedEmail,
       name,
+      uqc,
+      hsnCode,
+      isService,
+      cessRate,
       sellingPrice,
       gstRate,
     } = await request.json();
@@ -168,6 +181,10 @@ export async function PUT(request: NextRequest) {
     const updateFields: {
       sellingPrice: number;
       gstRate: number;
+      cessRate?: number;
+      hsnCode?: string;
+      uqc?: string;
+      isService?: boolean;
       name?: string;
     } = {
       sellingPrice: roundMoney(Number(sellingPrice ?? 0)),
@@ -177,6 +194,10 @@ export async function PUT(request: NextRequest) {
     if (typeof name === "string" && name.trim()) {
       updateFields.name = name.trim().toLowerCase();
     }
+    if (hsnCode !== undefined) updateFields.hsnCode = String(hsnCode).trim();
+    if (uqc !== undefined) updateFields.uqc = String(uqc).trim().toUpperCase();
+    if (isService !== undefined) updateFields.isService = Boolean(isService);
+    if (cessRate !== undefined) updateFields.cessRate = Number(cessRate || 0);
 
     const updatedProduct = await Products.findOneAndUpdate(
       { _id, email },

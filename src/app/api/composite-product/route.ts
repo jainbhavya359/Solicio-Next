@@ -2,6 +2,7 @@ import connect from "@/src/dbConfig/dbConnection";
 import { Products } from "@/src/models/ProductModel";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
 import { CACHE_KEYS, invalidateCache } from "@/src/lib/cache/redis";
+import { normalizeUQC } from "@/src/utils/gstCodes";
 import { roundMoney } from "@/src/utils/money";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -16,12 +17,22 @@ export async function POST(req: NextRequest) {
       email: claimedEmail,
       name,
       unit,
+      uqc,
+      hsnCode,
+      isService,
+      gstRate,
+      cessRate,
       sellingPrice,
       recipe,
     } = (await req.json()) as {
       email?: string;
       name?: string;
       unit?: string;
+      uqc?: string;
+      hsnCode?: string;
+      isService?: boolean;
+      gstRate?: number;
+      cessRate?: number;
       sellingPrice?: number;
       recipe?: RecipeInputItem[];
     };
@@ -72,6 +83,11 @@ export async function POST(req: NextRequest) {
       email,
       name: name.trim().toLowerCase(),
       unit,
+      uqc: uqc ? String(uqc).trim().toUpperCase() : normalizeUQC(unit),
+      hsnCode: hsnCode ? String(hsnCode).trim() : "",
+      isService: Boolean(isService),
+      gstRate: Number(gstRate || 0),
+      cessRate: Number(cessRate || 0),
       sellingPrice: roundMoney(Number(sellingPrice || 0)),
       productType: "composite",
       recipe: finalRecipe,

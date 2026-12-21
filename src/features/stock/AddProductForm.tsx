@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { Box, Layers, X } from "lucide-react";
 import RecipeBuilder, { type RecipeItem, type RecipeProduct } from "./RecipeBuilder";
+import { normalizeUQC, UQC_CODES } from "@/src/utils/gstCodes";
 import styles from "@/src/features/dashboard/Dashboard.module.css";
 
 interface AddProductModalProps {
@@ -12,8 +13,12 @@ interface AddProductModalProps {
     productType: "simple" | "composite";
     name: string;
     unit: string;
+    uqc?: string;
+    hsnCode?: string;
+    isService?: boolean;
     sellingPrice?: number;
     gstRate?: number;
+    cessRate?: number;
     recipe?: RecipeItem[];
     _id?: string;
   }) => Promise<void>;
@@ -24,8 +29,12 @@ interface AddProductModalProps {
     productType?: "simple" | "composite";
     name?: string;
     unit?: string;
+    uqc?: string;
+    hsnCode?: string;
+    isService?: boolean;
     sellingPrice?: number;
     gstRate?: number;
+    cessRate?: number;
     recipe?: RecipeItem[];
   } | null;
 }
@@ -51,11 +60,17 @@ export default function AddProductModal({
   );
   const [name, setName] = useState(initialData?.name || "");
   const [unit, setUnit] = useState(initialData?.unit || "");
+  const [uqc, setUqc] = useState(initialData?.uqc || (initialData?.unit ? normalizeUQC(initialData.unit) : "PCS"));
   const [customUnit, setCustomUnit] = useState("");
+  const [hsnCode, setHsnCode] = useState(initialData?.hsnCode || "");
+  const [isService, setIsService] = useState(Boolean(initialData?.isService));
   const [sellingPrice, setSellingPrice] = useState(
     initialData?.sellingPrice !== undefined ? String(initialData.sellingPrice) : ""
   );
   const [gstRate, setGstRate] = useState<number>(initialData?.gstRate ?? 0);
+  const [cessRate, setCessRate] = useState<string>(
+    initialData?.cessRate ? String(initialData.cessRate) : ""
+  );
   const [recipe, setRecipe] = useState<RecipeItem[]>(initialData?.recipe || []);
 
   const isEditing = Boolean(initialData);
@@ -83,16 +98,24 @@ export default function AddProductModal({
       productType,
       name: name.trim(),
       unit,
+      uqc: uqc || normalizeUQC(unit),
+      hsnCode: hsnCode.trim(),
+      isService,
       sellingPrice: sellingPrice ? Number(sellingPrice) : undefined,
       gstRate,
+      cessRate: cessRate ? Number(cessRate) : 0,
       recipe: productType === "composite" ? recipe : undefined,
     });
 
     setName("");
     setUnit("");
+    setUqc("PCS");
     setCustomUnit("");
+    setHsnCode("");
+    setIsService(false);
     setSellingPrice("");
     setGstRate(0);
+    setCessRate("");
     setRecipe([]);
     setProductType("simple");
   };
@@ -158,7 +181,11 @@ export default function AddProductModal({
               <span className={styles.fieldLabel}>Unit</span>
               <select
                 value={unit}
-                onChange={(e) => setUnit(e.target.value)}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setUnit(next);
+                  if (next && next !== "Custom") setUqc(normalizeUQC(next));
+                }}
                 disabled={isEditing}
                 className={styles.select}
               >
@@ -208,6 +235,57 @@ export default function AddProductModal({
                   </option>
                 ))}
               </select>
+            </label>
+
+            <label className={styles.field}>
+              <span className={styles.fieldLabel}>Item classification</span>
+              <select
+                value={isService ? "service" : "goods"}
+                onChange={(e) => setIsService(e.target.value === "service")}
+                className={styles.select}
+              >
+                <option value="goods">Goods (HSN)</option>
+                <option value="service">Service (SAC)</option>
+              </select>
+            </label>
+
+            <label className={styles.field}>
+              <span className={styles.fieldLabel}>{isService ? "SAC code" : "HSN code"} (4/6/8 digits)</span>
+              <input
+                placeholder={isService ? "e.g., 998314" : "e.g., 851713"}
+                value={hsnCode}
+                onChange={(e) => setHsnCode(e.target.value.replace(/\D/g, "").slice(0, 8))}
+                className={styles.input}
+                style={{ fontVariantNumeric: "tabular-nums" }}
+              />
+            </label>
+
+            <label className={styles.field}>
+              <span className={styles.fieldLabel}>GST UQC code</span>
+              <select
+                value={uqc}
+                onChange={(e) => setUqc(e.target.value)}
+                className={styles.select}
+              >
+                {UQC_CODES.map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className={styles.field}>
+              <span className={styles.fieldLabel}>Cess rate (%) (optional)</span>
+              <input
+                type="number"
+                min="0"
+                step="0.1"
+                placeholder="0"
+                value={cessRate}
+                onChange={(e) => setCessRate(e.target.value)}
+                className={styles.input}
+              />
             </label>
           </div>
 

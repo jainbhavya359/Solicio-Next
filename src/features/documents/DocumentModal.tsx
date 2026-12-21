@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import axios from "axios";
 import { CheckCircle2, Printer, X } from "lucide-react";
-import PrintableDocument from "./PrintableDocument";
+import PrintableDocument, { type PrintableDocData } from "./PrintableDocument";
 import styles from "@/src/features/dashboard/Dashboard.module.css";
 
 interface DocumentModalProps {
@@ -19,7 +19,7 @@ export default function DocumentModal({
   voucherNo,
   email,
 }: DocumentModalProps) {
-  const [docData, setDocData] = useState<{ type: "Invoice" | "Bill"; [key: string]: unknown } | null>(null);
+  const [docData, setDocData] = useState<(PrintableDocData & { type: "Invoice" | "Bill" }) | null>(null);
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
 
   const requestKey = `${email}:${voucherNo}`;

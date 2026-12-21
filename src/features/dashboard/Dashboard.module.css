@@ -1647,6 +1647,156 @@
   }
 }
 
+/* Invoice & Purchase Builder */
+.invoiceBuilderGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(290px, 0.85fr);
+  gap: clamp(16px, 2vw, 22px);
+  align-items: start;
+}
+
+.invoiceMainCol {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.invoiceSummarySticky {
+  position: sticky;
+  top: 76px;
+  display: grid;
+  gap: 14px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--wash);
+  padding: clamp(16px, 2vw, 20px);
+}
+
+.lineItemCard {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+
+.lineItemHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.lineItemGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  align-items: end;
+}
+
+.qtyStepper {
+  display: flex;
+  align-items: stretch;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  overflow: hidden;
+  min-height: 40px;
+}
+
+.qtyStepperBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.qtyStepperBtn:hover {
+  background: var(--wash);
+}
+
+.qtyStepperInput {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  text-align: center;
+  font-size: 0.9rem;
+  font-weight: 580;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+
+.pickerDropdown {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 40;
+  max-height: 260px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 14px 34px -18px rgba(0, 0, 0, 0.35);
+}
+
+.pickerOption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  font-size: 0.88rem;
+}
+
+.pickerOption:last-child {
+  border-bottom: 0;
+}
+
+.pickerOption:hover {
+  background: var(--wash);
+}
+
+.summaryTotalCard {
+  display: grid;
+  gap: 4px;
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--stage);
+  color: var(--stage-ink);
+  border: 1px solid color-mix(in srgb, var(--brand) 22%, transparent);
+}
+
+@media (max-width: 1080px) {
+  .invoiceBuilderGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .invoiceSummarySticky {
+    position: static;
+  }
+}
+
+@media (max-width: 680px) {
+  .lineItemGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .shell *,
   .shell *::before,

@@ -1,5 +1,47 @@
 import { Schema, model, models } from "mongoose";
 
+const DocumentItemSchema = new Schema(
+  {
+    name: String,
+    unit: String,
+    uqc: String,
+    hsnCode: String,
+    isService: { type: Boolean, default: false },
+    quantity: Number,
+    rate: Number,
+    grossAmount: Number,
+    discount: { type: Number, default: 0 },
+    taxableAmount: Number,
+    amount: Number,
+    gstRate: { type: Number, default: 0 },
+    cessRate: { type: Number, default: 0 },
+    cgstRate: { type: Number, default: 0 },
+    cgstAmount: { type: Number, default: 0 },
+    sgstRate: { type: Number, default: 0 },
+    sgstAmount: { type: Number, default: 0 },
+    igstRate: { type: Number, default: 0 },
+    igstAmount: { type: Number, default: 0 },
+    cessAmount: { type: Number, default: 0 },
+    taxAmount: { type: Number, default: 0 },
+    totalItemValue: Number,
+  },
+  { _id: false }
+);
+
+const HSNSummarySchema = new Schema(
+  {
+    hsnCode: String,
+    gstRate: Number,
+    taxableAmount: Number,
+    cgstAmount: Number,
+    sgstAmount: Number,
+    igstAmount: Number,
+    cessAmount: Number,
+    totalTax: Number,
+  },
+  { _id: false }
+);
+
 const DocumentSchema = new Schema(
   {
     email: { type: String, required: true },
@@ -9,6 +51,11 @@ const DocumentSchema = new Schema(
       enum: ["Invoice", "Bill"],
       required: true,
     },
+    docType: {
+      type: String,
+      enum: ["INV", "CRN", "DBN"],
+      default: "INV",
+    },
 
     voucherNo: {
       type: String,
@@ -17,14 +64,43 @@ const DocumentSchema = new Schema(
     },
 
     date: { type: Date, required: true },
+    supplyType: {
+      type: String,
+      enum: ["B2B", "B2C", "SEZWP", "SEZWOP", "EXPWP", "EXPWOP"],
+    },
+    reverseCharge: {
+      type: String,
+      enum: ["Y", "N"],
+      default: "N",
+    },
+    placeOfSupply: String, // 2-digit GST state code
+    placeOfSupplyName: String,
+    notes: String,
 
     /* ---------------- SELLER SNAPSHOT ---------------- */
     company: {
       name: String,
+      legalName: String,
       gstin: String,
+      gstRegistered: { type: Boolean, default: false },
       state: String,
+      stateCode: String,
+      city: String,
+      pincode: String,
       address: String,
+      addressLine2: String,
+      phone: String,
+      contactEmail: String,
       logoUrl: String,
+      authorizedSignatory: String,
+      bankDetails: {
+        bankName: String,
+        accountHolder: String,
+        accountNumber: String,
+        ifscCode: String,
+        branch: String,
+        upiId: String,
+      },
     },
 
     /* ---------------- PARTY ---------------- */
@@ -42,23 +118,40 @@ const DocumentSchema = new Schema(
       },
 
       name: { type: String, required: true },
+      legalName: String,
       taxId: String,
       address: String,
+      addressLine2: String,
+      city: String,
       state: String,
+      stateCode: String,
+      pincode: String,
+      phone: String,
+      emailAddress: String,
       paymentTerms: String,
     },
 
-    /* ---------------- ITEM (single item for now) ---------------- */
+    /* ---------------- ITEMS ---------------- */
+    // Legacy single-item mirror for backward compatibility
     item: {
       name: String,
       unit: String,
+      uqc: String,
+      hsnCode: String,
       quantity: Number,
       rate: Number,
       amount: Number,
       gstRate: Number,
     },
+    // Multi-item Rule 46 / IRP v1.1 line items
+    items: { type: [DocumentItemSchema], default: [] },
+    hsnSummary: { type: [HSNSummarySchema], default: [] },
 
-    subtotal: Number,
+    grossSubtotal: Number,
+    discountTotal: { type: Number, default: 0 },
+    subtotal: Number, // Total taxable value
+    otherCharges: { type: Number, default: 0 },
+    roundOff: { type: Number, default: 0 },
 
     tax: { type: Number, default: 0 },
 
@@ -78,9 +171,28 @@ const DocumentSchema = new Schema(
         rate: Number,
         amount: Number,
       },
+      cess: {
+        rate: Number,
+        amount: Number,
+      },
     },
 
     total: Number,
+
+    /* ---------------- E-INVOICE READINESS (Phase 2/3 populates IRN) ---------------- */
+    eInvoice: {
+      requested: { type: Boolean, default: false },
+      status: {
+        type: String,
+        enum: ["NOT_APPLICABLE", "SKIPPED", "READY", "GENERATED", "CANCELLED", "FAILED"],
+        default: "NOT_APPLICABLE",
+      },
+      irn: String,
+      ackNo: String,
+      ackDt: Date,
+      signedQrCode: String,
+      lastError: String,
+    },
 
     sourceVoucher: {
       type: String,
@@ -93,7 +205,7 @@ const DocumentSchema = new Schema(
 
 DocumentSchema.index({ email: 1, voucherNo: 1 });
 
-if (process.env.NODE_ENV !== "production") {
+if (process.env.NODE_ENV !== "production" && models.Document) {
   delete models.Document;
 }
 

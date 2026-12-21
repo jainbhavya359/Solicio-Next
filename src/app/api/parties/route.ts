@@ -2,6 +2,7 @@ import connect from "@/src/dbConfig/dbConnection";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
 import { CACHE_KEYS, CACHE_TTL, cacheHeaders, getOrSetCache, invalidateCache } from "@/src/lib/cache/redis";
 import { Party } from "@/src/models/PartyModel";
+import { resolveStateByCode, resolveStateCode } from "@/src/utils/gstCodes";
 import { NextRequest, NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
@@ -35,19 +36,34 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const resolvedStateCode = resolveStateCode({
+      stateCode: payload.stateCode,
+      gstin: payload.gstin,
+      stateName: payload.state,
+    });
+    const resolvedStateName = resolvedStateCode
+      ? resolveStateByCode(resolvedStateCode)?.name || payload.state
+      : payload.state;
+
     const party = await Party.create({
       email,
       name,
+      legalName: payload.legalName || name,
       type,
       category: payload.category || "Individual",
+      buyerType: payload.buyerType || (payload.gstin ? "B2B" : "B2C"),
       contactPerson: payload.contactPerson,
       phone: payload.phone,
       emailAddress: payload.emailAddress,
-      gstin: payload.gstin,
-      pan: payload.pan,
+      gstin: payload.gstin ? String(payload.gstin).trim().toUpperCase() : undefined,
+      pan: payload.pan ? String(payload.pan).trim().toUpperCase() : undefined,
       address: payload.address,
+      addressLine2: payload.addressLine2,
       city: payload.city,
-      state: payload.state,
+      state: resolvedStateName,
+      stateCode: resolvedStateCode || undefined,
+      placeOfSupply: payload.placeOfSupply || resolvedStateCode || undefined,
+      countryCode: payload.countryCode || "IN",
       pincode: payload.pincode,
       paymentTerms: payload.paymentTerms,
       creditLimit: payload.creditLimit,
@@ -129,16 +145,22 @@ export async function PUT(req: NextRequest) {
     // Allowlist profile fields; never allow overwriting financial aggregates via PUT
     const allowedFields = [
       "name",
+      "legalName",
       "type",
       "category",
+      "buyerType",
       "contactPerson",
       "phone",
       "emailAddress",
       "gstin",
       "pan",
       "address",
+      "addressLine2",
       "city",
       "state",
+      "stateCode",
+      "placeOfSupply",
+      "countryCode",
       "pincode",
       "paymentTerms",
       "creditLimit",

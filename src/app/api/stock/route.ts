@@ -15,8 +15,40 @@ import { Party } from "@/src/models/PartyModel";
 import { Payment } from "@/src/models/PaymentModel";
 
 import { generateVoucherNo } from "@/src/utils/voucher";
-import { computeGST } from "@/src/utils/gst";
-import { mulMoney } from "@/src/utils/money";
+import { computeInvoiceTotals, type InvoiceLineInput } from "@/src/utils/gst";
+import { normalizeUQC, resolveStateByCode, resolveStateCode, type SupplyType } from "@/src/utils/gstCodes";
+import { roundMoney } from "@/src/utils/money";
+
+interface RawLinePayload {
+  name?: string;
+  unit?: string;
+  uqc?: string;
+  hsnCode?: string;
+  isService?: boolean;
+  quantity?: number;
+  rate?: number;
+  discount?: number;
+  gstRate?: number;
+  cessRate?: number;
+}
+
+interface CompanyProfileLean {
+  name?: string;
+  legalName?: string;
+  gstin?: string;
+  gstRegistered?: boolean;
+  state?: string;
+  stateCode?: string;
+  city?: string;
+  pincode?: string;
+  address?: string;
+  addressLine2?: string;
+  phone?: string;
+  contactEmail?: string;
+  logoUrl?: string;
+  authorizedSignatory?: string;
+  bankDetails?: Record<string, string | undefined>;
+}
 
 export async function POST(req: NextRequest) {
   await connect();
@@ -25,7 +57,7 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const { transaction, product, party, meta } = body;
+    const { transaction, product, items: bodyItems, party, meta } = body;
     const idempotencyKey =
       req.headers.get("x-idempotency-key") || body.idempotencyKey || null;
 
@@ -33,16 +65,47 @@ export async function POST(req: NextRequest) {
     if (!authResult.ok) return authResult.response;
     const { email } = authResult;
 
-    if (
-      !transaction?.date ||
-      !product?.name ||
-      !product?.unit ||
-      !product?.quantity ||
-      product.quantity <= 0 ||
-      product.rate == null ||
-      product.rate < 0
-    ) {
+    // Support both industry-standard multi-item `items[]` and legacy single-item `product`
+    const rawLines: RawLinePayload[] = Array.isArray(bodyItems) && bodyItems.length > 0
+      ? bodyItems
+      : product
+        ? [{ ...product, gstRate: meta?.gstRate ?? product.gstRate ?? 0 }]
+        : [];
+
+    if (!transaction?.date || rawLines.length === 0) {
       return NextResponse.json({ error: "INVALID_PAYLOAD" }, { status: 400 });
+    }
+
+    const normalizedLines: InvoiceLineInput[] = [];
+    for (const line of rawLines) {
+      const qty = Number(line.quantity);
+      const rate = Number(line.rate);
+      if (
+        !line.name?.trim() ||
+        !line.unit?.trim() ||
+        !Number.isFinite(qty) ||
+        qty <= 0 ||
+        !Number.isFinite(rate) ||
+        rate < 0
+      ) {
+        return NextResponse.json(
+          { error: "Each line item requires a valid product name, unit, positive quantity, and non-negative rate." },
+          { status: 400 }
+        );
+      }
+
+      normalizedLines.push({
+        name: line.name.trim(),
+        unit: line.unit.trim(),
+        uqc: line.uqc ? String(line.uqc).trim().toUpperCase() : normalizeUQC(line.unit),
+        hsnCode: line.hsnCode ? String(line.hsnCode).trim() : "",
+        isService: Boolean(line.isService),
+        quantity: qty,
+        rate: roundMoney(rate),
+        discount: Number(line.discount || 0),
+        gstRate: Number(line.gstRate ?? meta?.gstRate ?? 0),
+        cessRate: Number(line.cessRate || 0),
+      });
     }
 
     if (idempotencyKey) {
@@ -59,13 +122,52 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    const { data: companyRaw } = await getOrSetCache(
+      CACHE_KEYS.companyProfile(email),
+      CACHE_TTL.companyProfile,
+      async () => (await CompanyProfile.findOne({ email }).lean()) ?? null
+    );
+    const company = companyRaw as CompanyProfileLean | null;
+
+    const sellerStateCode = resolveStateCode({
+      stateCode: company?.stateCode,
+      gstin: company?.gstin,
+      stateName: company?.state,
+    });
+    const partyGstin = (party?.taxId || party?.gstin || "").trim().toUpperCase() || undefined;
+    const partyStateCode = resolveStateCode({
+      stateCode: party?.stateCode,
+      gstin: partyGstin,
+      stateName: party?.state,
+    });
+    const posCode =
+      resolveStateCode({
+        stateCode: meta?.placeOfSupply || partyStateCode || sellerStateCode,
+      }) || undefined;
+    const posName = posCode ? resolveStateByCode(posCode)?.name : party?.state;
+
+    const supplyType: SupplyType =
+      meta?.supplyType || (partyGstin ? "B2B" : "B2C");
+    const isGstBill = company ? (company.gstRegistered ?? Boolean(company.gstin || normalizedLines.some((l) => l.gstRate > 0))) : true;
+
+    const totals = computeInvoiceTotals({
+      lines: normalizedLines,
+      companyState: company?.state,
+      companyStateCode: sellerStateCode || undefined,
+      companyGSTIN: company?.gstin,
+      partyState: party?.state,
+      partyStateCode: partyStateCode || undefined,
+      partyGSTIN: partyGstin,
+      placeOfSupply: posCode,
+      supplyType,
+      otherCharges: Number(meta?.otherCharges || 0),
+      applyRoundOff: meta?.applyRoundOff !== false,
+      isGstRegistered: isGstBill,
+    });
+
     session.startTransaction();
 
     const txDate = new Date(transaction.date);
-    const qty = Number(product.quantity);
-    const rate = Number(product.rate);
-    const amount = mulMoney(qty, rate);
-
     const voucherNo = await generateVoucherNo({
       email,
       series: "PUR",
@@ -73,157 +175,189 @@ export async function POST(req: NextRequest) {
       session,
     });
 
-    await Stock.create(
-      [
+    const partyName = party?.name?.trim() || "Cash";
+
+    for (let idx = 0; idx < totals.items.length; idx++) {
+      const line = totals.items[idx];
+      const effectiveUnitCost = line.quantity > 0 ? roundMoney(line.taxableAmount / line.quantity) : line.rate;
+
+      await Stock.create(
+        [
+          {
+            email,
+            name: line.name,
+            unit: line.unit,
+            quantity: line.quantity,
+            price: effectiveUnitCost,
+            date: txDate,
+            entryNo: voucherNo,
+            voucher: "Purchase",
+          },
+        ],
+        { session }
+      );
+
+      const [ledger] = await LedgerEntry.create(
+        [
+          {
+            email,
+            date: txDate,
+            voucherType: "Purchase",
+            voucherNo,
+            // Put idempotency key on the first line so multi-line bills stay uniquely idempotent.
+            idempotencyKey: idx === 0 ? idempotencyKey : null,
+            partyName,
+            partyType: "Supplier",
+            itemName: line.name,
+            unit: line.unit,
+            debitQty: line.quantity,
+            creditQty: 0,
+            rate: effectiveUnitCost,
+            amount: line.taxableAmount,
+            costAmount: 0,
+            narration: meta?.notes || "",
+          },
+        ],
+        { session }
+      );
+
+      await StockLayer.create(
+        [
+          {
+            email,
+            productName: line.name,
+            unit: line.unit,
+            sourceLedgerId: ledger._id,
+            qtyIn: line.quantity,
+            qtyRemaining: line.quantity,
+            rate: effectiveUnitCost,
+            date: txDate,
+          },
+        ],
+        { session }
+      );
+
+      await Products.updateOne(
+        { email, name: line.name, unit: line.unit },
         {
-          email,
-          name: product.name,
-          unit: product.unit,
-          quantity: qty,
-          price: rate,
-          date: txDate,
-          entryNo: voucherNo,
-          voucher: "Purchase",
+          $inc: { quantity: line.quantity },
+          $set: {
+            purchasePrice: effectiveUnitCost,
+            ...(line.hsnCode ? { hsnCode: line.hsnCode } : {}),
+            ...(line.uqc ? { uqc: line.uqc } : {}),
+          },
         },
-      ],
-      { session }
-    );
+        { session }
+      );
 
-    const [ledger] = await LedgerEntry.create(
-      [
+      await TotalStock.findOneAndUpdate(
+        { email, name: line.name, unit: line.unit },
         {
-          email,
-          date: txDate,
-          voucherType: "Purchase",
-          voucherNo,
-          idempotencyKey,
-          partyName: party?.name || "Cash",
-          partyType: "Supplier",
-          itemName: product.name,
-          unit: product.unit,
-          debitQty: qty,
-          creditQty: 0,
-          rate,
-          amount,
-          narration: meta?.notes || "",
+          $inc: { quantity: line.quantity, price: line.taxableAmount },
+          $set: { updatedAt: txDate },
         },
-      ],
-      { session }
-    );
+        { upsert: true, session }
+      );
+    }
 
-    await StockLayer.create(
-      [
-        {
-          email,
-          productName: product.name,
-          unit: product.unit,
-          sourceLedgerId: ledger._id,
-          qtyIn: qty,
-          qtyRemaining: qty,
-          rate,
-          date: txDate,
-        },
-      ],
-      { session }
-    );
-
-    await Products.updateOne(
-      { email, name: product.name, unit: product.unit },
-      { $inc: { quantity: qty }, $set: { purchasePrice: rate } },
-      { session }
-    );
-
-    await TotalStock.findOneAndUpdate(
-      { email, name: product.name, unit: product.unit },
-      {
-        $inc: { quantity: qty, price: amount },
-        $set: { updatedAt: txDate },
-      },
-      { upsert: true, session }
-    );
-
-    const { data: company } = await getOrSetCache(
-      CACHE_KEYS.companyProfile(email),
-      CACHE_TTL.companyProfile,
-      async () => (await CompanyProfile.findOne({ email }).lean()) ?? null
-    );
-
-    const gst = computeGST({
-      amount,
-      rate: meta?.gstRate || 0,
-      companyState: company?.state,
-      companyGSTIN: company?.gstin,
-      partyState: party?.state,
-      partyGSTIN: party?.taxId,
-    });
-
+    const firstItem = totals.items[0];
     await Document.create(
       [
         {
           email,
           type: "Bill",
+          docType: meta?.docType || "INV",
           voucherNo,
           date: txDate,
+          supplyType,
+          reverseCharge: meta?.reverseCharge === "Y" ? "Y" : "N",
+          placeOfSupply: posCode,
+          placeOfSupplyName: posName,
+          notes: meta?.notes || "",
           party: {
             type: "Supplier",
-            category: party?.category || "Individual",
-            name: party?.name || "Cash",
-            taxId: party?.taxId,
+            category: party?.category || (partyGstin ? "Company" : "Individual"),
+            name: partyName,
+            legalName: party?.legalName || partyName,
+            taxId: partyGstin,
             address: party?.address,
-            state: party?.state,
+            addressLine2: party?.addressLine2,
+            city: party?.city,
+            state: party?.state || posName,
+            stateCode: partyStateCode || undefined,
+            pincode: party?.pincode,
+            phone: party?.phone,
+            emailAddress: party?.emailAddress,
             paymentTerms: party?.paymentTerms,
           },
           company: {
             name: company?.name,
+            legalName: company?.legalName || company?.name,
             gstin: company?.gstin,
+            gstRegistered: Boolean(company?.gstRegistered),
             state: company?.state,
+            stateCode: sellerStateCode || undefined,
+            city: company?.city,
+            pincode: company?.pincode,
             address: company?.address,
+            addressLine2: company?.addressLine2,
+            phone: company?.phone,
+            contactEmail: company?.contactEmail,
             logoUrl: company?.logoUrl,
+            authorizedSignatory: company?.authorizedSignatory,
+            bankDetails: company?.bankDetails,
           },
           item: {
-            name: product.name,
-            unit: product.unit,
-            quantity: qty,
-            rate,
-            amount,
-            gstRate: meta?.gstRate || 0,
+            name: firstItem.name,
+            unit: firstItem.unit,
+            uqc: firstItem.uqc,
+            hsnCode: firstItem.hsnCode,
+            quantity: firstItem.quantity,
+            rate: firstItem.rate,
+            amount: firstItem.taxableAmount,
+            gstRate: firstItem.gstRate,
           },
-          subtotal: amount,
-          tax: gst.tax,
-          taxBreakup:
-            gst.type === "NONE"
-              ? { type: "NONE" }
-              : {
-                  type: gst.type,
-                  ...gst.breakup,
-                },
-          total: gst.total,
+          items: totals.items,
+          hsnSummary: totals.hsnSummary,
+          grossSubtotal: totals.grossSubtotal,
+          discountTotal: totals.discountTotal,
+          subtotal: totals.subtotal,
+          otherCharges: totals.otherCharges,
+          roundOff: totals.roundOff,
+          tax: totals.tax,
+          taxBreakup: totals.taxBreakup,
+          total: totals.total,
+          eInvoice: { requested: false, status: "NOT_APPLICABLE" },
           sourceVoucher: "Purchase",
         },
       ],
       { session }
     );
 
-    if (party?.name && party.name !== "Cash") {
-      const isImmediate = party.paymentTerms === "IMMEDIATE";
-      const payableDelta = isImmediate ? 0 : -gst.total;
+    if (partyName !== "Cash") {
+      const isImmediate = party?.paymentTerms === "IMMEDIATE";
+      const payableDelta = isImmediate ? 0 : -totals.total;
 
       await Party.findOneAndUpdate(
-        { email, name: party.name },
+        { email, name: partyName },
         {
           $setOnInsert: {
             email,
-            name: party.name,
+            name: partyName,
+            legalName: party?.legalName || partyName,
             type: "Supplier",
-            category: party.category || "Individual",
-            gstin: party.taxId,
-            state: party.state,
-            address: party.address,
-            paymentTerms: party.paymentTerms,
+            category: party?.category || (partyGstin ? "Company" : "Individual"),
+            gstin: partyGstin,
+            state: party?.state || posName,
+            stateCode: partyStateCode || undefined,
+            address: party?.address,
+            city: party?.city,
+            pincode: party?.pincode,
+            paymentTerms: party?.paymentTerms,
           },
           $inc: {
-            totalPurchases: gst.total,
-            ...(isImmediate ? { totalPaid: gst.total } : {}),
+            totalPurchases: totals.total,
+            ...(isImmediate ? { totalPaid: totals.total } : {}),
             outstandingBalance: payableDelta,
           },
           $set: { lastTransactionDate: txDate },
@@ -236,9 +370,9 @@ export async function POST(req: NextRequest) {
           [
             {
               email,
-              partyName: party.name,
+              partyName,
               type: "PAY",
-              amount: gst.total,
+              amount: totals.total,
               date: txDate,
               notes: "Immediate settlement against Purchase",
               voucherNo: `PMT-${voucherNo}`,
@@ -256,12 +390,12 @@ export async function POST(req: NextRequest) {
       CACHE_KEYS.products(email),
       CACHE_KEYS.inventory(email),
     ];
-    if (party?.name && party.name !== "Cash") {
+    if (partyName !== "Cash") {
       keysToInvalidate.push(CACHE_KEYS.parties(email));
     }
     await invalidateCache(...keysToInvalidate);
 
-    return NextResponse.json({ success: true, voucherNo });
+    return NextResponse.json({ success: true, voucherNo, total: totals.total });
   } catch (err: unknown) {
     if (session.inTransaction()) await session.abortTransaction();
     const mongoErr = err as { code?: number };

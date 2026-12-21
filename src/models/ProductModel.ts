@@ -11,6 +11,7 @@ const ProductSchema = new Schema(
       required: true,
       immutable: true,
     },
+    uqc: { type: String, default: "PCS" }, // NIC 3-letter Unit Quantity Code
 
     productType: {
       type: String,
@@ -18,16 +19,19 @@ const ProductSchema = new Schema(
       default: "simple",
       index: true,
     },
+    isService: { type: Boolean, default: false },
+    hsnCode: { type: String, default: "" }, // 4, 6, or 8-digit HSN/SAC code
 
-    /* 🔹 Simple product stock */
+    /* Simple product stock */
     quantity: { type: Number, default: 0 },
     purchasePrice: { type: Number, default: 0 },
     sellingPrice: { type: Number, default: 0 },
-    gstRate: { type: Number, default: 0 }, // Added GST Rate
+    gstRate: { type: Number, default: 0 },
+    cessRate: { type: Number, default: 0 },
     lastSaleAt: { type: Date, default: null },
     lastMovedAt: { type: Date, default: null },
 
-    /* 🔹 Composite product recipe (BOM) */
+    /* Composite product recipe (BOM) */
     recipe: [
       {
         productId: {
@@ -36,7 +40,7 @@ const ProductSchema = new Schema(
           required: true,
         },
         productName: String, // denormalized for speed
-        unit: String,        // ingredient unit
+        unit: String, // ingredient unit
         qtyRequired: {
           type: Number,
           required: true,
@@ -45,7 +49,7 @@ const ProductSchema = new Schema(
       },
     ],
 
-    /* 🔹 Costing */
+    /* Costing */
     costingMethod: {
       type: String,
       enum: ["FIFO", "WAVG"],
@@ -62,6 +66,10 @@ const ProductSchema = new Schema(
 
 ProductSchema.index({ email: 1, name: 1, unit: 1 }, { unique: true });
 ProductSchema.index({ email: 1, productType: 1 });
+
+if (process.env.NODE_ENV !== "production" && models.Products) {
+  delete models.Products;
+}
 
 export const Products =
   models.Products || model("Products", ProductSchema);

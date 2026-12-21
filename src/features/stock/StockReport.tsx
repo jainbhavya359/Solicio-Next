@@ -51,6 +51,13 @@ interface ProductRecord extends RecipeProduct {
   productType?: "simple" | "composite";
   sellingPrice?: number;
   gstRate?: number;
+  cessRate?: number;
+  hsnCode?: string;
+  uqc?: string;
+  isService?: boolean;
+  quantity?: number;
+  availableQty?: number;
+  lastSaleAt?: string | null;
   recipe?: RecipeItem[];
 }
 
@@ -102,8 +109,35 @@ export default function StockReport({
   const [localReload, setLocalReload] = useState(0);
 
   const summary = data?.summary;
-  const items: StockItem[] = data?.breakdown || [];
-  const loading = !data;
+  const breakdown: StockItem[] = data?.breakdown || [];
+  const existingKeys = new Set(
+    breakdown.map((item) => `${item.product.trim().toLowerCase()}::${item.unit.trim().toLowerCase()}`)
+  );
+
+  // Ensure saved products with zero stock or no purchase/sale history are always visible.
+  const unsyncedProducts: StockItem[] = products
+    .filter((p) => {
+      if (!p?.name || !p?.unit) return false;
+      const key = `${p.name.trim().toLowerCase()}::${p.unit.trim().toLowerCase()}`;
+      return !existingKeys.has(key);
+    })
+    .map((p) => {
+      const qty = p.productType === "composite" ? (p.availableQty ?? 0) : (p.quantity ?? 0);
+      const price = Number(p.sellingPrice ?? 0);
+      return {
+        product: p.name,
+        unit: p.unit,
+        price,
+        quantity: qty,
+        stockValue: Number((qty * price).toFixed(2)),
+        daysSinceLastSale: null,
+        category: "never-sold" as const,
+      };
+    });
+
+  const items: StockItem[] = [...breakdown, ...unsyncedProducts];
+  const displayProductCount = summary ? Math.max(summary.productCount, items.length) : items.length;
+  const loading = !data && items.length === 0;
 
   useEffect(() => {
     if (!email || !visible) return;
@@ -211,7 +245,7 @@ export default function StockReport({
             </div>
             <div>
               <dt>Active products</dt>
-              <dd>{summary.productCount}</dd>
+              <dd>{displayProductCount}</dd>
             </div>
             <div>
               <dt>Units in stock</dt>
@@ -239,7 +273,7 @@ export default function StockReport({
               </span>
               <div>
                 <p className={styles.kpiLabel}>Active products</p>
-                <p className={styles.kpiValue}>{summary.productCount}</p>
+                <p className={styles.kpiValue}>{displayProductCount}</p>
               </div>
             </article>
             <article className={styles.kpiTile}>
@@ -391,8 +425,12 @@ export default function StockReport({
                   email,
                   name: payload.name,
                   unit: payload.unit,
+                  uqc: payload.uqc,
+                  hsnCode: payload.hsnCode,
+                  isService: payload.isService,
                   sellingPrice: payload.sellingPrice,
                   gstRate: payload.gstRate,
+                  cessRate: payload.cessRate,
                 });
                 toast.success("Product updated");
               } else {
@@ -402,8 +440,12 @@ export default function StockReport({
                     email,
                     name: payload.name,
                     unit: payload.unit,
+                    uqc: payload.uqc,
+                    hsnCode: payload.hsnCode,
+                    isService: payload.isService,
                     sellingPrice: payload.sellingPrice,
                     gstRate: payload.gstRate,
+                    cessRate: payload.cessRate,
                     recipe: payload.recipe,
                   }
                 );
@@ -413,8 +455,11 @@ export default function StockReport({
               setItemToEdit(null);
               setLocalReload((c) => c + 1);
               reloadSetter?.(Date.now());
-            } catch {
-              toast.error("Operation failed");
+            } catch (err: unknown) {
+              const message = axios.isAxiosError(err)
+                ? (err.response?.data as { error?: string } | undefined)?.error
+                : undefined;
+              toast.error(message || "Operation failed");
             }
           }}
         />
