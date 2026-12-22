@@ -202,6 +202,38 @@ const DocumentSchema = new Schema(
       lastError: String,
     },
 
+    /* ---------------- E-WAY BILL METADATA (Sandbox Simulator / Live GSP) ---------------- */
+    eWayBill: {
+      status: {
+        type: String,
+        enum: ["NOT_GENERATED", "GENERATED", "CANCELLED"],
+        default: "NOT_GENERATED",
+      },
+      mode: {
+        type: String,
+        enum: ["SANDBOX_SIMULATED", "LIVE_GSP"],
+      },
+      ewbNo: String,
+      ewbDt: Date,
+      ewbValidTill: Date,
+      transMode: {
+        type: String,
+        enum: ["1", "2", "3", "4"], // 1=Road, 2=Rail, 3=Air, 4=Ship
+      },
+      distanceKm: Number,
+      transporterId: String,
+      transporterName: String,
+      transDocNo: String,
+      transDocDt: String,
+      vehicleNo: String,
+      vehicleType: {
+        type: String,
+        enum: ["R", "O"], // R=Regular, O=ODC
+      },
+      cancelledAt: Date,
+      cancelReason: String,
+    },
+
     sourceVoucher: {
       type: String,
       enum: ["Sale", "Purchase", "Expense", "TaxPayment", "StockWriteOff"],

@@ -14,6 +14,7 @@ import {
   FileCheck2,
   Printer,
   SlidersHorizontal,
+  Truck,
   X,
 } from "lucide-react";
 import PrintableDocument, { type PrintableDocData } from "./PrintableDocument";
@@ -66,6 +67,17 @@ export default function DocumentModal({
   const [printSettings, setPrintSettings] = useState<PrintSettings>(DEFAULT_PRINT_SETTINGS);
   const [theme, setTheme] = useState<string | null>(null);
 
+  // E-Way Bill (Sandbox) state
+  const [showEwbForm, setShowEwbForm] = useState(false);
+  const [ewbBusy, setEwbBusy] = useState(false);
+  const [ewbMode, setEwbMode] = useState<"1" | "2" | "3" | "4">("1");
+  const [ewbDistance, setEwbDistance] = useState("150");
+  const [ewbVehicleNo, setEwbVehicleNo] = useState("");
+  const [ewbVehicleType, setEwbVehicleType] = useState<"R" | "O">("R");
+  const [ewbTransDocNo, setEwbTransDocNo] = useState("");
+  const [ewbTransporterId, setEwbTransporterId] = useState("");
+  const [ewbTransporterName, setEwbTransporterName] = useState("");
+
   // Sync light/dark theme from dashboard root so CSS variables resolve inside the body portal
   useEffect(() => {
     if (!open) return;
@@ -95,6 +107,7 @@ export default function DocumentModal({
         setPanelHeading(undefined);
         setShowJson(false);
         setShowCancelForm(false);
+        setShowEwbForm(false);
       })
       .catch((err) => {
         if (axios.isCancel(err)) return;
@@ -121,6 +134,85 @@ export default function DocumentModal({
 
   const isSaleInvoice = docData?.type === "Invoice";
   const irnStatus = docData?.eInvoice?.status || "NOT_APPLICABLE";
+  const ewbStatus = docData?.eWayBill?.status || "NOT_GENERATED";
+  const ewbRecommended = isSaleInvoice && Number(docData?.total || 0) > 50_000;
+
+  const handleGenerateEwb = async () => {
+    setEwbBusy(true);
+    setIssues([]);
+    setPanelHeading(undefined);
+    try {
+      const res = await axios.post("/api/einvoice/eway-bill", {
+        email,
+        voucherNo,
+        transMode: ewbMode,
+        distanceKm: Number(ewbDistance || 0),
+        vehicleNo: ewbVehicleNo,
+        vehicleType: ewbVehicleType,
+        transDocNo: ewbTransDocNo,
+        transporterId: ewbTransporterId,
+        transporterName: ewbTransporterName,
+      });
+      if (res.data?.document) setDocData(res.data.document);
+      setShowEwbForm(false);
+      toast.success("Sandbox E-Way Bill generated!");
+    } catch (err: unknown) {
+      const data = axios.isAxiosError(err)
+        ? (err.response?.data as {
+            error?: string;
+            issues?: Array<{ field: string; message: string }>;
+          } | undefined)
+        : undefined;
+      if (data?.issues?.length) {
+        setIssues(
+          data.issues.map((i) => ({
+            code: i.field.toUpperCase(),
+            field: i.field,
+            title: `E-Way Bill: ${i.field}`,
+            explanation: i.message,
+            suggestedFix: "Correct the transport detail and click Generate Sandbox E-Way Bill again.",
+            severity: "error" as const,
+          }))
+        );
+        setPanelHeading("E-Way Bill details need attention");
+      } else {
+        setIssues([
+          explainApiError({
+            message: data?.error,
+            status: axios.isAxiosError(err) ? err.response?.status : undefined,
+            context: "generating E-Way Bill",
+          }),
+        ]);
+      }
+    } finally {
+      setEwbBusy(false);
+    }
+  };
+
+  const handleCancelEwb = async () => {
+    setEwbBusy(true);
+    setIssues([]);
+    try {
+      const res = await axios.delete("/api/einvoice/eway-bill", {
+        data: { email, voucherNo, reason: "Cancelled from invoice preview" },
+      });
+      if (res.data?.document) setDocData(res.data.document);
+      toast.success("Sandbox E-Way Bill cancelled");
+    } catch (err: unknown) {
+      const data = axios.isAxiosError(err)
+        ? (err.response?.data as { error?: string } | undefined)
+        : undefined;
+      setIssues([
+        explainApiError({
+          message: data?.error,
+          status: axios.isAxiosError(err) ? err.response?.status : undefined,
+          context: "cancelling E-Way Bill",
+        }),
+      ]);
+    } finally {
+      setEwbBusy(false);
+    }
+  };
 
   const handlePrint = () => {
     // Inject dynamic @page rule matching selected paper size (A4 / A5 / 80mm thermal)
@@ -436,6 +528,65 @@ export default function DocumentModal({
             </div>
           )}
 
+          {/* E-Way Bill (Sandbox) Form */}
+          {showEwbForm && (
+            <div data-no-print="true" className={styles.fieldGroup} style={{ gap: 10 }}>
+              <p className={styles.fieldLabel}>
+                Generate E-Way Bill — Sandbox Simulator {ewbRecommended ? "(Recommended: invoice > ₹50,000)" : ""}
+              </p>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10 }}>
+                <label className={styles.field}>
+                  <span className={styles.fieldLabel}>Transport Mode</span>
+                  <select value={ewbMode} onChange={(e) => setEwbMode(e.target.value as "1" | "2" | "3" | "4")} className={styles.select}>
+                    <option value="1">1 — Road</option>
+                    <option value="2">2 — Rail</option>
+                    <option value="3">3 — Air</option>
+                    <option value="4">4 — Ship</option>
+                  </select>
+                </label>
+                <label className={styles.field}>
+                  <span className={styles.fieldLabel}>Distance (km)</span>
+                  <input type="number" min={1} max={4000} value={ewbDistance} onChange={(e) => setEwbDistance(e.target.value)} className={styles.input} />
+                </label>
+                <label className={styles.field}>
+                  <span className={styles.fieldLabel}>Vehicle Type</span>
+                  <select value={ewbVehicleType} onChange={(e) => setEwbVehicleType(e.target.value as "R" | "O")} className={styles.select}>
+                    <option value="R">Regular (200 km/day)</option>
+                    <option value="O">ODC (20 km/day)</option>
+                  </select>
+                </label>
+                {ewbMode === "1" ? (
+                  <label className={styles.field}>
+                    <span className={styles.fieldLabel}>Vehicle No</span>
+                    <input value={ewbVehicleNo} onChange={(e) => setEwbVehicleNo(e.target.value)} placeholder="MH12AB1234" className={styles.input} />
+                  </label>
+                ) : (
+                  <label className={styles.field}>
+                    <span className={styles.fieldLabel}>LR / AWB / Doc No</span>
+                    <input value={ewbTransDocNo} onChange={(e) => setEwbTransDocNo(e.target.value)} placeholder="LR-12345" className={styles.input} />
+                  </label>
+                )}
+                <label className={styles.field}>
+                  <span className={styles.fieldLabel}>Transporter GSTIN (optional)</span>
+                  <input value={ewbTransporterId} onChange={(e) => setEwbTransporterId(e.target.value)} placeholder="27AAPFU0939F1ZV" className={styles.input} />
+                </label>
+                <label className={styles.field}>
+                  <span className={styles.fieldLabel}>Transporter Name (optional)</span>
+                  <input value={ewbTransporterName} onChange={(e) => setEwbTransporterName(e.target.value)} placeholder="ABC Logistics" className={styles.input} />
+                </label>
+              </div>
+              <div className={styles.buttonRow}>
+                <button type="button" onClick={() => setShowEwbForm(false)} className={styles.quietButton}>
+                  Cancel
+                </button>
+                <button type="button" disabled={ewbBusy} onClick={handleGenerateEwb} className={styles.primaryButton}>
+                  <Truck size={15} aria-hidden="true" />
+                  {ewbBusy ? "Generating…" : "Generate Sandbox E-Way Bill"}
+                </button>
+              </div>
+            </div>
+          )}
+
           {loading ? (
             <div className={styles.loadingBox} style={{ border: 0 }} role="status">
               <span className={styles.spinner} aria-hidden="true" />
@@ -486,6 +637,29 @@ export default function DocumentModal({
                   >
                     <Ban size={15} aria-hidden="true" />
                     Cancel IRN (24h)
+                  </button>
+                )}
+
+                {irnStatus !== "CANCELLED" && ewbStatus !== "GENERATED" && (
+                  <button
+                    type="button"
+                    onClick={() => setShowEwbForm((v) => !v)}
+                    className={ewbRecommended ? styles.primaryButton : styles.quietButton}
+                  >
+                    <Truck size={15} aria-hidden="true" />
+                    {showEwbForm ? "Hide E-Way Bill" : ewbRecommended ? "E-Way Bill (>₹50k)" : "E-Way Bill"}
+                  </button>
+                )}
+
+                {ewbStatus === "GENERATED" && (
+                  <button
+                    type="button"
+                    disabled={ewbBusy}
+                    onClick={handleCancelEwb}
+                    className={styles.dangerButton}
+                  >
+                    <Ban size={15} aria-hidden="true" />
+                    Cancel EWB
                   </button>
                 )}
               </>

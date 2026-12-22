@@ -123,11 +123,23 @@ function formatINR(value: number): string {
   })}`;
 }
 
+export interface TransactionPrefill {
+  partyName?: string;
+  partyGstin?: string;
+  date?: string;
+  supplyType?: SupplyType;
+  reverseCharge?: "Y" | "N";
+  notes?: string;
+  rate?: number;
+  gstRate?: number;
+}
+
 export default function TransactionBuilder({
   mode,
   visible = true,
   embedded = false,
   preSelectedProduct,
+  prefill,
   reloadSetter,
   reload,
 }: {
@@ -135,6 +147,7 @@ export default function TransactionBuilder({
   visible?: boolean;
   embedded?: boolean;
   preSelectedProduct?: string | Partial<TransactionProduct>;
+  prefill?: TransactionPrefill;
   reloadSetter?: (val: boolean) => void;
   reload?: boolean | number;
 }) {
@@ -214,6 +227,54 @@ export default function TransactionBuilder({
 
     return () => controller.abort();
   }, [email, visible, reload]);
+
+  // Apply optional GSTR-2B "Record Missing Bill" prefill once per prefill payload
+  const appliedPrefillRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!prefill) return;
+    const key = `${prefill.partyGstin || ""}|${prefill.date || ""}|${prefill.notes || ""}|${prefill.rate || 0}`;
+    if (appliedPrefillRef.current === key) return;
+    appliedPrefillRef.current = key;
+
+    if (prefill.partyGstin) {
+      const cleanGstin = prefill.partyGstin.trim().toUpperCase();
+      setPartyGstin(cleanGstin);
+      setPartyCategory("Company");
+      setShowPartyDetails(true);
+      const st = resolveStateFromGSTIN(cleanGstin);
+      if (st?.code) {
+        setPartyStateCode(st.code);
+        setPlaceOfSupply(st.code);
+      }
+      const existingParty = parties.find(
+        (p) => p.gstin && p.gstin.toUpperCase() === cleanGstin
+      );
+      setPartyName(existingParty?.name || prefill.partyName || cleanGstin);
+    } else if (prefill.partyName) {
+      setPartyName(prefill.partyName);
+    }
+
+    if (prefill.date && /^\d{4}-\d{2}-\d{2}/.test(prefill.date)) {
+      setTxDate(prefill.date.slice(0, 10));
+    }
+    if (prefill.supplyType) setSupplyType(prefill.supplyType);
+    if (prefill.reverseCharge) setReverseCharge(prefill.reverseCharge);
+    if (prefill.notes) setNotes(prefill.notes);
+
+    if (prefill.rate !== undefined || prefill.gstRate !== undefined) {
+      setLines((prev) =>
+        prev.map((line, i) =>
+          i === 0
+            ? {
+                ...line,
+                rate: prefill.rate !== undefined ? String(Math.abs(prefill.rate)) : line.rate,
+                gstRate: prefill.gstRate !== undefined ? prefill.gstRate : line.gstRate,
+              }
+            : line
+        )
+      );
+    }
+  }, [prefill, parties]);
 
   // Apply preSelectedProduct cleanly when clicking + / - from StockReport
   useEffect(() => {

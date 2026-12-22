@@ -116,6 +116,21 @@ export interface PrintableDocData {
     cancelledAt?: string | Date;
     cancelReason?: string;
   };
+  eWayBill?: {
+    status?: string;
+    mode?: "SANDBOX_SIMULATED" | "LIVE_GSP";
+    ewbNo?: string;
+    ewbDt?: string | Date;
+    ewbValidTill?: string | Date;
+    transMode?: string;
+    distanceKm?: number;
+    transporterId?: string;
+    transporterName?: string;
+    transDocNo?: string;
+    vehicleNo?: string;
+    vehicleType?: string;
+    cancelReason?: string;
+  };
 }
 
 function money(v?: number): string {
@@ -429,6 +444,48 @@ function SingleCopySheet({
           {doc.eInvoice.signedQrCode && (
             <QrCodeImage value={doc.eInvoice.signedQrCode} size={isA5 ? 64 : 80} />
           )}
+        </div>
+      )}
+
+      {/* E-Way Bill Summary */}
+      {type === "Invoice" && doc.eWayBill?.status && doc.eWayBill.status !== "NOT_GENERATED" && (
+        <div
+          data-print-avoid-break="true"
+          className="mt-2 p-2.5 border border-slate-300 bg-slate-50/70 rounded text-[9px] text-slate-800"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+            <span className="font-bold uppercase tracking-wide">
+              E-Way Bill ({doc.eWayBill.status === "CANCELLED" ? "Cancelled" : "Active"})
+            </span>
+            {doc.eWayBill.mode === "SANDBOX_SIMULATED" && (
+              <span className="px-1.5 py-0.5 rounded border border-slate-700 text-[8px] font-bold uppercase tracking-wider">
+                Sandbox / Simulated
+              </span>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-x-4 gap-y-0.5 font-mono">
+            {doc.eWayBill.ewbNo && (
+              <span><strong>EWB No:</strong> {doc.eWayBill.ewbNo}</span>
+            )}
+            {doc.eWayBill.distanceKm && (
+              <span><strong>Distance:</strong> {doc.eWayBill.distanceKm} km</span>
+            )}
+            {doc.eWayBill.vehicleNo && (
+              <span><strong>Vehicle:</strong> {doc.eWayBill.vehicleNo}</span>
+            )}
+            {doc.eWayBill.transDocNo && (
+              <span><strong>Doc No:</strong> {doc.eWayBill.transDocNo}</span>
+            )}
+            {doc.eWayBill.ewbValidTill && doc.eWayBill.status === "GENERATED" && (
+              <span>
+                <strong>Valid till:</strong>{" "}
+                {new Date(doc.eWayBill.ewbValidTill).toLocaleString("en-IN")}
+              </span>
+            )}
+            {doc.eWayBill.status === "CANCELLED" && doc.eWayBill.cancelReason && (
+              <span><strong>Reason:</strong> {doc.eWayBill.cancelReason}</span>
+            )}
+          </div>
         </div>
       )}
 

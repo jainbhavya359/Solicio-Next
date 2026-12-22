@@ -8,7 +8,9 @@ import {
   Download,
   Eye,
   FileCheck2,
+  FileJson,
   FileSpreadsheet,
+  GitCompareArrows,
   Landmark,
   ReceiptText,
   RefreshCw,
@@ -17,6 +19,7 @@ import {
   Wallet,
 } from "lucide-react";
 import DocumentModal from "../documents/DocumentModal";
+import Gstr2bReconciler from "./Gstr2bReconciler";
 import { formatLocalDateYMD } from "@/src/utils/dates";
 import {
   escapeCsvCell,
@@ -28,7 +31,7 @@ import {
 } from "@/src/utils/books";
 import styles from "@/src/features/dashboard/Dashboard.module.css";
 
-type BookTab = "purchases" | "sales" | "cash" | "daybook" | "gst";
+type BookTab = "purchases" | "sales" | "cash" | "daybook" | "gst" | "gstr2b";
 
 interface CashBookRow {
   id: string;
@@ -280,6 +283,14 @@ export default function BooksWorkspace({ email }: { email: string }) {
     [data, q]
   );
 
+  const handleExportGstr1Json = () => {
+    const url = `/api/books/gstr1?email=${encodeURIComponent(email)}&from=${encodeURIComponent(fromDate)}&to=${encodeURIComponent(toDate)}`;
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `gstr1-${fromDate}-to-${toDate}.json`;
+    link.click();
+  };
+
   const handleExportCsv = () => {
     if (!data) return;
     if (tab === "purchases") {
@@ -496,6 +507,10 @@ export default function BooksWorkspace({ email }: { email: string }) {
             <Landmark size={14} aria-hidden="true" />
             GST summary
           </button>
+          <button type="button" role="tab" aria-selected={tab === "gstr2b"} data-active={tab === "gstr2b"} onClick={() => setTab("gstr2b")} className={styles.tabButton}>
+            <GitCompareArrows size={14} aria-hidden="true" />
+            GSTR-2B match
+          </button>
         </div>
 
         <div className={styles.buttonRow}>
@@ -547,7 +562,7 @@ export default function BooksWorkspace({ email }: { email: string }) {
       ) : data ? (
         <>
           {/* Search + Export Toolbar */}
-          {tab !== "gst" && (
+          {tab !== "gst" && tab !== "gstr2b" && (
             <div className={styles.toolbar}>
               <label className={styles.field} style={{ flex: "1 1 260px", maxWidth: 420 }}>
                 <span className={styles.fieldLabel} style={{ display: "none" }}>Search book entries</span>
@@ -563,10 +578,18 @@ export default function BooksWorkspace({ email }: { email: string }) {
                 </div>
               </label>
 
-              <button type="button" onClick={handleExportCsv} className={styles.primaryButton}>
-                <Download size={15} aria-hidden="true" />
-                Export CSV
-              </button>
+              <div className={styles.buttonRow}>
+                {tab === "sales" && (
+                  <button type="button" onClick={handleExportGstr1Json} className={styles.quietButton}>
+                    <FileJson size={15} aria-hidden="true" />
+                    Export GSTR-1 JSON
+                  </button>
+                )}
+                <button type="button" onClick={handleExportCsv} className={styles.primaryButton}>
+                  <Download size={15} aria-hidden="true" />
+                  Export CSV
+                </button>
+              </div>
             </div>
           )}
 
@@ -1011,6 +1034,15 @@ export default function BooksWorkspace({ email }: { email: string }) {
                 </div>
               </div>
             </div>
+          )}
+
+          {/* GSTR-2B RECONCILIATION */}
+          {tab === "gstr2b" && (
+            <Gstr2bReconciler
+              email={email}
+              initialPeriod={fromDate.slice(0, 7)}
+              onBillRecorded={() => loadBooks()}
+            />
           )}
         </>
       ) : null}
