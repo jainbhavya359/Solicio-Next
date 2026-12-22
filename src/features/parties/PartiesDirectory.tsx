@@ -54,13 +54,20 @@ function getCreditStatus(
   return { text: `${diffDays}d left`, tone: "positive" };
 }
 
-export default function PartiesDirectory() {
+export default function PartiesDirectory({ initialSearch = "", settlement, clearSettlement }: {
+  initialSearch?: string;
+  settlement?: "PAY" | "RECEIVE";
+  clearSettlement?: () => void;
+}) {
   const { user } = useUser();
   const email = user?.primaryEmailAddress?.emailAddress;
 
-  const [parties, setParties] = useState<PartyRecord[]>([]);
+  const [records, setParties] = useState<PartyRecord[]>([]);
+  const parties = settlement ? records.filter(p => settlement === "PAY"
+    ? (p.totalPurchases ?? 0) > (p.totalPaid ?? 0)
+    : (p.totalSales ?? 0) > (p.totalReceived ?? 0)) : records;
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(initialSearch);
   const [showModal, setShowModal] = useState(false);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [showLedgerModal, setShowLedgerModal] = useState(false);
@@ -103,6 +110,10 @@ export default function PartiesDirectory() {
 
   return (
     <div className={styles.sectionStack}>
+      {settlement && <div className={styles.toolbar}>
+        <strong>{settlement === "PAY" ? "Choose a supplier to pay" : "Choose a customer to record a receipt"}</strong>
+        <button type="button" className={styles.quietButton} onClick={clearSettlement}>Show all parties</button>
+      </div>}
       <div className={styles.toolbar}>
         <div className={styles.searchBar} style={{ flex: "1 1 260px", maxWidth: 420 }}>
           <Search size={17} aria-hidden="true" style={{ color: "var(--muted)", flexShrink: 0 }} />
@@ -112,11 +123,13 @@ export default function PartiesDirectory() {
             placeholder="Search customers or suppliers…"
             className={styles.searchInput}
             aria-label="Search parties"
+            data-shortcut={settlement === "PAY" ? "payment" : settlement === "RECEIVE" ? "receipt" : undefined}
           />
         </div>
 
         <button
           type="button"
+          data-shortcut="contact"
           onClick={() => {
             setSelectedParty(null);
             setShowModal(true);
@@ -186,8 +199,8 @@ export default function PartiesDirectory() {
       ) : parties.length === 0 ? (
         <div className={styles.emptyCard}>
           <Users size={28} aria-hidden="true" />
-          <p style={{ fontWeight: 570, color: "var(--ink)" }}>No contacts found</p>
-          <p>Add customers and suppliers to track balances and payment settlements.</p>
+          <p style={{ fontWeight: 570, color: "var(--ink)" }}>{settlement ? "No matching outstanding balances" : "No contacts found"}</p>
+          {!settlement && <p>Add customers and suppliers to track balances and payment settlements.</p>}
         </div>
       ) : (
         <div className={styles.threeCol}>
@@ -311,7 +324,7 @@ export default function PartiesDirectory() {
                     className={styles.primaryButton}
                     style={{ minHeight: 34, padding: "4px 12px", fontSize: "0.8rem", marginLeft: "auto" }}
                   >
-                    Settle
+                    {settlement === "PAY" ? "Record payment" : settlement === "RECEIVE" ? "Record receipt" : "Settle"}
                   </button>
                 </div>
               </article>
@@ -333,6 +346,7 @@ export default function PartiesDirectory() {
 
       {showPaymentModal && selectedParty && (
         <PaymentModal
+          initialType={settlement}
           open={showPaymentModal}
           onClose={() => setShowPaymentModal(false)}
           party={selectedParty}

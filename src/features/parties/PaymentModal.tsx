@@ -18,6 +18,7 @@ const formatIndianNumber = (value: string | number) => {
 };
 
 interface PaymentModalProps {
+  initialType?: "RECEIVE" | "PAY";
   open: boolean;
   onClose: () => void;
   party: PartyRecord;
@@ -25,9 +26,9 @@ interface PaymentModalProps {
   onSave: () => void;
 }
 
-export default function PaymentModal({ open, onClose, party, email, onSave }: PaymentModalProps) {
+export default function PaymentModal({ open, onClose, party, email, onSave, initialType = "RECEIVE" }: PaymentModalProps) {
   const [loading, setLoading] = useState(false);
-  const [type, setType] = useState<"RECEIVE" | "PAY">("RECEIVE");
+  const [type, setType] = useState<"RECEIVE" | "PAY">(initialType);
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(() => formatLocalDateYMD(new Date()));
   const [notes, setNotes] = useState("");
@@ -150,6 +151,7 @@ export default function PaymentModal({ open, onClose, party, email, onSave }: Pa
               value={formatIndianNumber(amount)}
               onChange={handleAmountChange}
               placeholder={`Max ₹${maxAllowed.toLocaleString("en-IN")}`}
+              autoFocus
               className={styles.input}
             />
           </label>

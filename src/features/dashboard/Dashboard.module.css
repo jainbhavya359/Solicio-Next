@@ -1648,6 +1648,10 @@
     display: flex;
   }
 
+  .topBarActions > button[aria-haspopup="dialog"] {
+    display: none;
+  }
+
   .sidebar {
     transform: translateX(-100%);
   }

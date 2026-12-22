@@ -2,7 +2,6 @@ import axios from "axios";
 import { formatLocalDateYMD } from "@/src/utils/dates";
 import type { CashFlowData } from "@/src/features/Insights/CashFlow";
 import type { BusinessHealthData } from "@/src/features/health/BusinessHealthCard";
-import type { SlowMovingItem } from "@/src/features/Insights/SlowMovingStockView";
 import type { SalesInsightData } from "@/src/features/Insights/SalesTrendInsightsCard";
 import type { OverviewCriticalPayload } from "@/src/lib/services/overview";
 
@@ -71,12 +70,6 @@ export interface LowStockDataPayload {
     }>;
   };
   noAlerts: Array<{ product: string; unit: string; message: string }>;
-}
-
-export interface SlowMovingDataPayload {
-  slowMoving: SlowMovingItem[];
-  slowMovingCount: number;
-  slowStockValue: number;
 }
 
 export interface OverviewDashboardResult {
@@ -201,13 +194,5 @@ export async function fetchLoansTabData(email: string, signal?: AbortSignal) {
 
 export async function fetchLedgerTabData(email: string, signal?: AbortSignal) {
   const res = await axios.get<Record<string, unknown>[]>("/api/stock", { params: { email }, signal });
-  return res.data;
-}
-
-export async function fetchAlertsTabData(email: string, signal?: AbortSignal) {
-  const res = await axios.get<SlowMovingDataPayload>("/api/health/stock-movement", {
-    params: { email },
-    signal,
-  });
   return res.data;
 }

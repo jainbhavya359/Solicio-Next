@@ -15,6 +15,7 @@ import {
   ChevronRight,
   CreditCard,
   Home,
+  Keyboard,
   Landmark,
   LayoutGrid,
   LogOut,
@@ -44,7 +45,6 @@ import {
 } from "../Insights/SalesTrendInsightsCard";
 import KPICards from "./KPICards";
 import {
-  fetchAlertsTabData,
   fetchHealthSummaryData,
   fetchInventoryTabData,
   fetchLedgerTabData,
@@ -52,7 +52,6 @@ import {
   fetchOverviewCriticalData,
   InventorySummaryPayload,
   LowStockDataPayload,
-  SlowMovingDataPayload,
 } from "@/src/lib/api/dashboard";
 import type { OverviewCriticalPayload } from "@/src/lib/services/overview";
 import type { BusinessHealthData } from "../health/BusinessHealthCard";
@@ -64,6 +63,8 @@ import PrintSettingsPanel from "../documents/PrintSettingsPanel";
 import { DEFAULT_PRINT_SETTINGS, normalizePrintSettings, type PrintSettings } from "@/src/utils/printSettings";
 import marketing from "@/src/components/home/Homepage.module.css";
 import styles from "./Dashboard.module.css";
+import { useDashboardShortcuts } from "./KeyboardShortcuts";
+import type { Command } from "./shortcuts";
 
 const StockReport = dynamic(() => import("../stock/StockReport"));
 const LedgerEntries = dynamic(() => import("../ledger/LedgerEntries"));
@@ -71,7 +72,6 @@ const ProfitLossReport = dynamic(() => import("../stock/ProfitLossReport"));
 const StockValuation = dynamic(() => import("../stock/StockValuation"));
 const AlertsFeed = dynamic(() => import("../alerts/AlertsFeed"));
 const License_Report = dynamic(() => import("../loan_licenses/License_Report"));
-const SlowMovingStockContainer = dynamic(() => import("../Insights/SlowMovingStockContainer"));
 const TopProductsCard = dynamic(() => import("../Insights/TopProductCard"));
 const Purchase = dynamic(() => import("../stock/Purchase"));
 const Sale = dynamic(() => import("../stock/Sale"));
@@ -102,7 +102,7 @@ const navItems = [
   { id: "parties", label: "Parties", icon: Users },
   { id: "alerts", label: "Alerts", icon: Bell },
   { id: "settings", label: "Settings", icon: Settings },
-];
+] as const;
 
 const sectionInfo: Record<string, { title: string; subtitle: string }> = {
   overview: {
@@ -135,7 +135,7 @@ const sectionInfo: Record<string, { title: string; subtitle: string }> = {
   },
   alerts: {
     title: "Alerts & insights",
-    subtitle: "Slow-moving stock warnings and recommended actions.",
+    subtitle: "Find sales opportunities, protect margins and follow up on payments.",
   },
   settings: {
     title: "Settings",
@@ -254,7 +254,7 @@ export default function Dashboard({
     initialOverview?.inventory ?? null
   );
   const [stockHistoryData, setStockHistoryData] = useState<Record<string, unknown>[] | null>(null);
-  const [slowMovingData, setSlowMovingData] = useState<SlowMovingDataPayload | null>(null);
+  const [alertTarget, setAlertTarget] = useState<{ name: string; unit?: string }>();
   const [companyProfile, setCompanyProfile] = useState<CompanyProfileData | null>(null);
   const [printSettings, setPrintSettings] = useState<PrintSettings>(DEFAULT_PRINT_SETTINGS);
   const [showOnboarding, setShowOnboarding] = useState(false);
@@ -396,9 +396,6 @@ export default function Dashboard({
         } else if (activeSection === "ledger") {
           const data = await fetchLedgerTabData(email, controller.signal);
           setStockHistoryData(data);
-        } else if (activeSection === "alerts") {
-          const data = await fetchAlertsTabData(email, controller.signal);
-          setSlowMovingData(data);
         }
       } catch (err) {
         if (axios.isCancel(err)) return;
@@ -420,10 +417,73 @@ export default function Dashboard({
   const data = overviewData?.salesTrend7 ?? null;
   const previousData = overviewData?.salesTrend14 ?? null;
 
+  const [settlement, setSettlement] = useState<"PAY" | "RECEIVE">();
+  const [target, setTarget] = useState<{ id: Command }>();
   const navigateToSection = (id: string) => {
+    setTarget(undefined);
+    setSettlement(undefined);
+    setAlertTarget(undefined);
     setActiveSection(id);
     setSidebarOpen(false);
   };
+
+  const keyboard = useDashboardShortcuts(user?.id, command => {
+    const inVoucher = activeSection === "inventory" && (newPurchase || newSale);
+    const action = command === "date" && inVoucher ? (newSale ? "sale" : "purchase") : command;
+    const voucher = action === "sale" || action === "purchase";
+    const book = ["purchases", "sales", "daybook", "cash", "gst", "gstr2b"].includes(action);
+    const section = book ? "books" : voucher || action === "product" ? "inventory" :
+      ["payment", "receipt", "contact"].includes(action) ? "parties" :
+      action === "search" || action === "date" ? "overview" : action;
+    const sameVoucher = inVoucher && (action === "sale" ? newSale : action === "purchase" && newPurchase);
+    const leaving = section !== activeSection || (voucher && !sameVoucher) || (book && activeSection === "books");
+    if (leaving && document.querySelector('#dashboard-main form[aria-busy="true"]')) {
+      toast("Wait for the current submission to finish.");
+      return;
+    }
+    if (leaving && document.querySelector("#dashboard-main form[data-edited], #dashboard-main [data-has-draft='true']") &&
+        !window.confirm("Leave this form? Unsaved changes may be lost.")) return;
+    navigateToSection(section);
+    if (voucher && !sameVoucher) {
+      setProduct("");
+      setNewSale(action === "sale");
+      setNewPurchase(action === "purchase");
+    }
+    if (action === "payment" || action === "receipt") {
+      setSettlement(action === "payment" ? "PAY" : "RECEIVE");
+    }
+    setTarget({ id: action });
+  });
+
+  // Dynamically imported forms may mount after navigation. Stop observing as soon as the
+  // requested control is ready, or when the user starts another action.
+  useEffect(() => {
+    if (!target) return;
+    const main = document.getElementById("dashboard-main");
+    if (!main) return;
+    const section = navItems.some(item => item.id === target.id);
+    const activate = () => {
+      const el = section ? main : main.querySelector<HTMLElement>('[data-shortcut="' + target.id + '"]');
+      if (!el) return false;
+      el.focus({ preventScroll: true });
+      el.scrollIntoView({ block: section ? "start" : "center" });
+      if (el instanceof HTMLButtonElement) el.click();
+      return true;
+    };
+    if (activate()) return;
+    const observer = new MutationObserver(() => { if (activate()) stop(); });
+    const timer = window.setTimeout(stop, 8000);
+    function stop() {
+      observer.disconnect();
+      window.clearTimeout(timer);
+      window.removeEventListener("pointerdown", stop);
+      window.removeEventListener("keydown", stop);
+    }
+    observer.observe(main, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-shortcut"] });
+    window.addEventListener("pointerdown", stop);
+    window.addEventListener("keydown", stop);
+    return stop;
+  }, [target]);
 
   return (
     <div
@@ -495,6 +555,7 @@ export default function Dashboard({
       )}
 
       <div className={styles.shell}>
+        {keyboard.dialog}
         {/* Mobile Header */}
         <header className={styles.mobileHeader}>
           <Link href="/" prefetch={false} className={styles.mobileBrand}>
@@ -504,6 +565,7 @@ export default function Dashboard({
             Solicio
           </Link>
           <div className={styles.mobileActions}>
+            {user && keyboard.trigger}
             <ThemeToggle />
             <button
               type="button"
@@ -569,6 +631,8 @@ export default function Dashboard({
                   key={item.id}
                   type="button"
                   onClick={() => navigateToSection(item.id)}
+                  title={keyboard.bindings[item.id] || undefined}
+                  aria-keyshortcuts={keyboard.bindings[item.id].replace("Ctrl", "Control") || undefined}
                   className={styles.navButton}
                   data-active={isActive}
                   aria-current={isActive ? "page" : undefined}
@@ -603,7 +667,11 @@ export default function Dashboard({
         </aside>
 
         {/* Main Content */}
-        <main id="dashboard-main" className={styles.main} tabIndex={-1}>
+        <main id="dashboard-main" className={styles.main} tabIndex={-1}
+          onChangeCapture={e => {
+            const form = (e.target as HTMLElement).closest("form");
+            if (form) form.dataset.edited = "true";
+          }}>
           {/* Top Bar */}
           <div className={styles.topBar}>
             <div className={styles.topBarInner}>
@@ -613,6 +681,7 @@ export default function Dashboard({
                 )}
               </div>
               <div className={styles.topBarActions}>
+                {user && keyboard.trigger}
                 <ThemeToggle />
               </div>
             </div>
@@ -666,6 +735,7 @@ export default function Dashboard({
                       <span>From</span>
                       <input
                         type="date"
+                        data-shortcut="date"
                         value={fromDate}
                         onChange={(e) => setFromDate(e.target.value)}
                         className={styles.filterInput}
@@ -781,6 +851,7 @@ export default function Dashboard({
                 ) : (
                   <>
                     <StockReport
+                      focusProduct={alertTarget}
                       visible={true}
                       data={inventoryData ?? {}}
                       productSetter={setProduct}
@@ -853,7 +924,8 @@ export default function Dashboard({
             {/* PARTIES SECTION */}
             {activeSection === "parties" && (
               <section id="parties" className={styles.sectionStack}>
-                <PartiesDirectory />
+                <PartiesDirectory key={settlement ?? "all"} initialSearch={alertTarget?.name}
+                  settlement={settlement} clearSettlement={() => setSettlement(undefined)} />
               </section>
             )}
 
@@ -868,14 +940,30 @@ export default function Dashboard({
             {/* ALERTS SECTION */}
             {activeSection === "alerts" && (
               <section id="alerts" className={styles.sectionStack}>
-                <SlowMovingStockContainer data={slowMovingData} />
-                {email && <AlertsFeed email={email} />}
+                {email && <AlertsFeed key={email} email={email} onNavigate={signal => {
+                  navigateToSection(signal.section);
+                  if (signal.party) setAlertTarget({ name: signal.party });
+                  if (signal.section === "inventory" && signal.product) {
+                    setAlertTarget({ name: signal.product, unit: signal.unit });
+                  }
+                }} />}
               </section>
             )}
 
             {/* SETTINGS SECTION */}
             {activeSection === "settings" && (
               <section id="settings" className={styles.sectionStack}>
+                {user && <div className={styles.panelCard}>
+                  <div className={styles.panelHeader}>
+                    <div>
+                      <h2 className={styles.panelTitle}>Keyboard shortcuts</h2>
+                      <p className={styles.panelSubtitle}>View, change or disable shortcuts for this browser.</p>
+                    </div>
+                    <button type="button" className={styles.quietButton} onClick={keyboard.show}>
+                      <Keyboard size={17} aria-hidden /> Manage shortcuts
+                    </button>
+                  </div>
+                </div>}
                 {email && <CompanyProfileForm email={email} />}
                 {email && (
                   <PrintSettingsPanel

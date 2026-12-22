@@ -1,0 +1,113 @@
+.feed {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  color: var(--ink);
+  font-size: .93rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  --soft: color-mix(in srgb, var(--brand) 8%, transparent);
+}
+.feed h2, .feed h3, .feed p { margin: 0; line-height: 1.4; }
+.feed h2 { font-size: 1.38rem; letter-spacing: -.035em; font-weight: 620; }
+.feed h3 { font-size: 1.1rem; letter-spacing: -.02em; font-weight: 620; }
+.feed p, .row, .feed label, .notes { color: var(--muted); }
+.row, .filters, .header, .title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.row { font-size: .86rem; }
+.header, .title { justify-content: space-between; gap: 8px 18px; }
+.feed :is(input,textarea,select,button,a) {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  min-height: 38px;
+  padding: 7px 13px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  max-width: 100%;
+}
+.feed :is(button,a) {
+  display: inline-flex;
+  gap: 7px;
+  align-items: center;
+  justify-content: center;
+  font-weight: 550;
+  font-size: .875rem;
+  cursor: pointer;
+  text-decoration: none;
+  transition: border-color .15s, background-color .15s;
+}
+.feed :is(button,a,select):hover { border-color: var(--brand); }
+.feed :is(button,select):disabled { cursor: wait; opacity: .6; }
+.feed :is(input,textarea,select,button,a,summary):focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }
+.feed .primary, .filters button[aria-pressed=true] { background: var(--brand); color: var(--brand-on); border-color: var(--brand); }
+.feed .primary:hover { background: color-mix(in srgb, var(--brand) 92%, var(--ink)); }
+.feed .quiet, .filters button { border-color: transparent; background: transparent; }
+.feed .quiet:hover, .filters button:hover { background: var(--soft); color: var(--ink); }
+.filters { gap: 4px; padding: 5px 0; border-bottom: 1px solid var(--line); }
+.filters button { border-radius: 99px; padding-inline: 12px; }
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 12px; }
+.tiles button {
+  display: grid;
+  gap: 3px;
+  text-align: left;
+  justify-content: stretch;
+  border-radius: 18px;
+  padding: 15px 19px;
+}
+.tiles button[aria-pressed=true] { border-color: var(--brand); }
+.tiles strong { font-size: clamp(1.4rem,2vw,1.95rem); font-weight: 610; letter-spacing: -.035em; }
+.tiles span:last-child { color: var(--muted); font-weight: 420; font-size: .82rem; }
+.card, .box {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  padding: clamp(16px,1.7vw,24px);
+  border-radius: 20px;
+  --tone: var(--brand);
+}
+.card[data-tone="danger"], .feed .warning { --tone: light-dark(#9b263b,#ffb1bb); }
+.feed .warning { color: var(--tone); }
+.card[data-tone="warning"] { --tone: light-dark(#87470a,#ffcd83); }
+.icon, .badge {
+  display: inline-flex;
+  color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 12%, transparent);
+  padding: 10px;
+  border-radius: 13px;
+}
+.badge { font-size: .79rem; font-weight: 600; padding: 3px 10px; }
+.body, .stack, .box { display: grid; grid-template-columns: minmax(0,1fr); gap: 10px; min-width: 0; }
+.body { flex: 1; }
+.title strong { font-size: 1rem; font-variant-numeric: tabular-nums; }
+.inset, .notes { background: var(--soft); border-radius: 14px; padding: 16px; }
+.notes summary { cursor: pointer; font-weight: 550; color: var(--ink); }
+.notes p { margin-top: 8px; }
+.fields { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit,minmax(min(100%,190px),1fr)); }
+.feed label { display: grid; gap: 5px; font-size: .87rem; align-content: end; }
+.feed input, .feed textarea { width: 100%; min-width: 0; }
+.feed textarea { resize: vertical; }
+@media (max-width: 1050px) {
+  .tiles { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@media (max-width: 640px) {
+  .icon { display: none; }
+  .tiles { gap: 8px; }
+  .tiles button { padding: 12px; }
+  .tiles strong { font-size: 1.25rem; }
+  .title { flex-direction: column; align-items: flex-start; gap: 4px; }
+  .feed :is(button,a,select,input) { min-height: 42px; padding-inline: 10px; }
+  .filters { flex-wrap: nowrap; overflow-x: auto; }
+  .filters button { flex-shrink: 0; }
+  .feed input, .feed textarea, .feed select { font-size: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .feed :is(button,a) { transition: none; }
+}

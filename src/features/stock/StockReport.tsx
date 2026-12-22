@@ -64,6 +64,7 @@ interface ProductRecord extends RecipeProduct {
 }
 
 interface StockReportProps {
+  focusProduct?: { name: string; unit?: string };
   data?: StockReportData;
   visible: boolean;
   embedded?: boolean;
@@ -91,6 +92,7 @@ function categoryTone(category: string): "positive" | "warning" | "critical" | u
 }
 
 export default function StockReport({
+  focusProduct,
   data,
   visible,
   embedded = false,
@@ -138,7 +140,11 @@ export default function StockReport({
       };
     });
 
-  const items: StockItem[] = [...breakdown, ...unsyncedProducts];
+  const [focused, setFocused] = useState(!!focusProduct);
+  const allItems: StockItem[] = [...breakdown, ...unsyncedProducts];
+  const items = focused && focusProduct ? allItems.filter(s =>
+    s.product === focusProduct.name && (!focusProduct.unit || s.unit === focusProduct.unit)
+  ) : allItems;
   const displayProductCount = summary ? Math.max(summary.productCount, items.length) : items.length;
   const loading = !data && items.length === 0;
 
@@ -236,6 +242,7 @@ export default function StockReport({
         <button
           type="button"
           data-insight-primary={embedded || undefined}
+          data-shortcut="product"
           onClick={() => {
             setItemToEdit(null);
             setShowAddProduct(true);
@@ -316,6 +323,11 @@ export default function StockReport({
         )
       )}
 
+      {focused && focusProduct && (
+        <button type="button" className={styles.quietButton} onClick={() => setFocused(false)}>
+          Showing {focusProduct.name} · Show all products
+        </button>
+      )}
       {loading ? (
         <div className={styles.loadingBox} role="status">
           <span className={styles.spinner} aria-hidden="true" />
@@ -324,8 +336,8 @@ export default function StockReport({
       ) : items.length === 0 ? (
         <div className={styles.emptyCard}>
           <Search size={26} aria-hidden="true" />
-          <p style={{ fontWeight: 570, color: "var(--ink)" }}>No products in inventory yet</p>
-          <p>Add your first product to start tracking stock, purchases, and sales.</p>
+          <p style={{ fontWeight: 570, color: "var(--ink)" }}>{focused ? "Product unavailable" : "No products in inventory yet"}</p>
+          {!focused && <p>Add your first product to start tracking stock, purchases, and sales.</p>}
         </div>
       ) : (
         <div className={styles.tableCard}>

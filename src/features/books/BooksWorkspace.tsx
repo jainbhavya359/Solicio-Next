@@ -487,27 +487,27 @@ export default function BooksWorkspace({ email }: { email: string }) {
       {/* Quick period presets & Book Tabs */}
       <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: 12, alignItems: "center" }}>
         <div className={styles.tabGroup} role="tablist" aria-label="Books of accounts">
-          <button type="button" role="tab" aria-selected={tab === "purchases"} data-active={tab === "purchases"} onClick={() => setTab("purchases")} className={styles.tabButton}>
+          <button type="button" role="tab" data-shortcut="purchases" aria-selected={tab === "purchases"} data-active={tab === "purchases"} onClick={() => setTab("purchases")} className={styles.tabButton}>
             <ShoppingBag size={14} aria-hidden="true" />
             Purchase register
           </button>
-          <button type="button" role="tab" aria-selected={tab === "sales"} data-active={tab === "sales"} onClick={() => setTab("sales")} className={styles.tabButton}>
+          <button type="button" role="tab" data-shortcut="sales" aria-selected={tab === "sales"} data-active={tab === "sales"} onClick={() => setTab("sales")} className={styles.tabButton}>
             <ReceiptText size={14} aria-hidden="true" />
             Sales register
           </button>
-          <button type="button" role="tab" aria-selected={tab === "cash"} data-active={tab === "cash"} onClick={() => setTab("cash")} className={styles.tabButton}>
+          <button type="button" role="tab" data-shortcut="cash" aria-selected={tab === "cash"} data-active={tab === "cash"} onClick={() => setTab("cash")} className={styles.tabButton}>
             <Wallet size={14} aria-hidden="true" />
             Cash & bank
           </button>
-          <button type="button" role="tab" aria-selected={tab === "daybook"} data-active={tab === "daybook"} onClick={() => setTab("daybook")} className={styles.tabButton}>
+          <button type="button" role="tab" data-shortcut="daybook" aria-selected={tab === "daybook"} data-active={tab === "daybook"} onClick={() => setTab("daybook")} className={styles.tabButton}>
             <FileSpreadsheet size={14} aria-hidden="true" />
             Day book
           </button>
-          <button type="button" role="tab" aria-selected={tab === "gst"} data-active={tab === "gst"} onClick={() => setTab("gst")} className={styles.tabButton}>
+          <button type="button" role="tab" data-shortcut="gst" aria-selected={tab === "gst"} data-active={tab === "gst"} onClick={() => setTab("gst")} className={styles.tabButton}>
             <Landmark size={14} aria-hidden="true" />
             GST summary
           </button>
-          <button type="button" role="tab" aria-selected={tab === "gstr2b"} data-active={tab === "gstr2b"} onClick={() => setTab("gstr2b")} className={styles.tabButton}>
+          <button type="button" role="tab" data-shortcut="gstr2b" aria-selected={tab === "gstr2b"} data-active={tab === "gstr2b"} onClick={() => setTab("gstr2b")} className={styles.tabButton}>
             <GitCompareArrows size={14} aria-hidden="true" />
             GSTR-2B match
           </button>

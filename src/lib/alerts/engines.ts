@@ -1,434 +1,84 @@
 import { LedgerEntry } from "@/src/models/LedgerEntryModel";
-import { Payment } from "@/src/models/PaymentModel";
+import { Party } from "@/src/models/PartyModel";
 import { TotalStock } from "@/src/models/totalStockModel";
-import { roundMoney, subMoney } from "@/src/utils/money";
+import { StockLayer } from "@/src/models/StockLayerModel";
+import { Products } from "@/src/models/ProductModel";
+import { Payment } from "@/src/models/PaymentModel";
+import { Document } from "@/src/models/DocumentModel";
+import { AlertActivity } from "@/src/models/AlertActivityModel";
+import { calculateCompositeStockFromMap, type CompositeProductLike } from "@/src/utils/compositeStock";
+import { analyse, DAY, day, sku, type Stock, type Line, type Account, type Bill } from "./analyse";
+import { reconcile, outcomes, type RecordRow, type Receipt } from "./history";
+import { defaults, validSettings } from "./types";
 
-export interface AlertPayload {
-  type: "danger" | "warning" | "info";
-  title: string;
-  why: string;
-  impact: string;
-  action: string;
-  priority: number;
-  entity?: { type: string; name: string };
-  metric?: number;
-  meta?: Record<string, unknown>;
-}
-
-export interface AlertEvaluationResult {
-  triggered: boolean;
-  domain?: string;
-  status?: string;
-  summary?: string;
-  checkedWindow?: string;
-  reason?: string;
-  alert?: AlertPayload;
-  meta?: Record<string, unknown>;
-  [key: string]: unknown;
-}
-
-export async function computeHighMarginAlert(
-  email: string
-): Promise<AlertEvaluationResult> {
-  const MIN_MARGIN_PERCENT = 25;
-  const MIN_UNITS_SOLD = 3;
-
-  const fromDate = new Date();
-  fromDate.setDate(fromDate.getDate() - 30);
-
-  const sales = await LedgerEntry.find({
-    email,
-    voucherType: "Sale",
-    isReversal: false,
-    date: { $gte: fromDate },
-  })
-    .select("itemName amount costAmount creditQty rate")
-    .lean();
-
-  if (sales.length === 0) {
-    return {
-      triggered: false,
-      domain: "high-margin",
-      summary: "No recent sales",
-      checkedWindow: "Last 30 days",
-      reason: "No recent sales",
-    };
-  }
-
-  const productMap = new Map<
-    string,
-    { revenue: number; cost: number; qty: number; sellTotal: number; sellCount: number }
-  >();
-
-  for (const s of sales) {
-    const name = s.itemName || "Unknown";
-    const qty = s.creditQty || 0;
-    const revenue = s.amount || 0;
-    const cost = s.costAmount || 0;
-
-    const prev = productMap.get(name);
-    if (!prev) {
-      productMap.set(name, {
-        revenue,
-        cost,
-        qty,
-        sellTotal: s.rate || 0,
-        sellCount: 1,
-      });
-    } else {
-      prev.revenue += revenue;
-      prev.cost += cost;
-      prev.qty += qty;
-      prev.sellTotal += s.rate || 0;
-      prev.sellCount++;
-    }
-  }
-
-  let bestProduct: {
-    itemName: string;
-    margin: number;
-    avgSellPrice: number;
-    avgCostPrice: number;
-    unitsSold: number;
-  } | null = null;
-  let maxMarginFound = 0;
-
-  for (const [itemName, p] of productMap.entries()) {
-    if (p.qty < MIN_UNITS_SOLD) continue;
-    const margin =
-      p.revenue <= 0 ? 0 : ((p.revenue - p.cost) / p.revenue) * 100;
-    if (margin > maxMarginFound) {
-      maxMarginFound = margin;
-    }
-
-    if (
-      margin >= MIN_MARGIN_PERCENT &&
-      (!bestProduct || margin > bestProduct.margin)
-    ) {
-      bestProduct = {
-        itemName,
-        margin,
-        avgSellPrice: p.sellTotal / p.sellCount,
-        avgCostPrice: p.cost / Math.max(p.qty, 1),
-        unitsSold: p.qty,
-      };
-    }
-  }
-
-  if (!bestProduct) {
-    return {
-      triggered: false,
-      domain: "high-margin",
-      status: "healthy",
-      summary: "No product exceeds margin threshold",
-      checkedWindow: "Last 30 days",
-      meta: {
-        maxMarginFound: Number(maxMarginFound.toFixed(1)),
-        threshold: MIN_MARGIN_PERCENT,
-      },
-    };
-  }
-
-  return {
-    triggered: true,
-    domain: "high-margin",
-    alert: {
-      type: "info",
-      title: "High margin product opportunity",
-      why: `${bestProduct.itemName} has highest margin (${bestProduct.margin.toFixed(1)}%)`,
-      impact: "Every unit sold gives strong profit leverage",
-      action: "Consider restocking or promoting this product to increase profit",
-      priority: 60,
-      meta: {
-        itemName: bestProduct.itemName,
-        marginPercent: Number(bestProduct.margin.toFixed(1)),
-        avgSellPrice: Math.round(bestProduct.avgSellPrice),
-        avgCostPrice: Math.round(bestProduct.avgCostPrice),
-        unitsSold: bestProduct.unitsSold,
-      },
-    },
-  };
-}
-
-export async function computeReceivablesAlert(
-  email: string
-): Promise<AlertEvaluationResult> {
-  const MIN_PENDING_AMOUNT = 10000;
-  const MIN_OLDEST_DAYS = 14;
-
-  const [ledgerRows, receivedPayments] = await Promise.all([
-    LedgerEntry.find({
-      email,
-      voucherType: { $in: ["Sale", "SaleReturn"] },
-      isReversal: false,
-      partyType: "Customer",
-    })
-      .select("partyName voucherType amount date")
-      .lean(),
-    Payment.aggregate<{ _id: string; totalReceived: number }>([
-      { $match: { email, type: "RECEIVE" } },
-      { $group: { _id: "$partyName", totalReceived: { $sum: "$amount" } } },
+type Product = CompositeProductLike & {
+  _id: unknown; name: string; unit: string; quantity: number; sellingPrice?: number; productType: string; isService?: boolean;
+};
+type Layer = { _id: { name: string; unit: string }; since: Date };
+async function loadStock(email: string, end: Date) {
+  const [products, stock, layers] = await Promise.all([
+    Products.find({ email }).select("name unit quantity sellingPrice productType recipe isService").lean<Product[]>(),
+    TotalStock.find({ email }).select("name unit quantity price").lean<Stock[]>(),
+    StockLayer.aggregate<Layer>([
+      { $match: { email, qtyRemaining: { $gt: 0 }, date: { $lt: end } } },
+      { $group: { _id: { name: "$productName", unit: "$unit" }, since: { $min: "$date" } } },
     ]),
   ]);
-
-  if (ledgerRows.length === 0) {
-    return {
-      triggered: false,
-      domain: "receivables",
-      summary: "No customer sales found",
-      checkedWindow: "All time",
-      reason: "No customer sales found",
-    };
-  }
-
-  const receivedByCustomer = new Map<string, number>();
-  for (const p of receivedPayments) {
-    if (p._id) receivedByCustomer.set(p._id, p.totalReceived || 0);
-  }
-
-  const customerMap = new Map<string, { gross: number; oldestDate: Date }>();
-  for (const row of ledgerRows) {
-    const name = row.partyName || "Unknown";
-    if (name === "Cash") continue;
-    const signedAmount =
-      row.voucherType === "SaleReturn" ? -(row.amount || 0) : row.amount || 0;
-    const prev = customerMap.get(name);
-    if (!prev) {
-      customerMap.set(name, { gross: signedAmount, oldestDate: row.date });
-    } else {
-      prev.gross += signedAmount;
-      if (row.voucherType === "Sale" && row.date < prev.oldestDate) {
-        prev.oldestDate = row.date;
-      }
-    }
-  }
-
-  const now = Date.now();
-  let totalPending = 0;
-  let oldestDays = 0;
-  const defaulters: { partyName: string; amount: number; daysPending: number }[] = [];
-
-  for (const [partyName, data] of customerMap.entries()) {
-    const netPending = roundMoney(
-      Math.max(0, subMoney(data.gross, receivedByCustomer.get(partyName) || 0))
-    );
-    if (netPending <= 0) continue;
-
-    const daysPending = Math.max(
-      0,
-      Math.floor((now - new Date(data.oldestDate).getTime()) / 86_400_000)
-    );
-
-    totalPending = roundMoney(totalPending + netPending);
-    oldestDays = Math.max(oldestDays, daysPending);
-    defaulters.push({ partyName, amount: netPending, daysPending });
-  }
-
-  if (totalPending < MIN_PENDING_AMOUNT || oldestDays < MIN_OLDEST_DAYS) {
-    return {
-      triggered: false,
-      domain: "receivables",
-      summary: "Receivables within healthy range",
-      checkedWindow: "All time",
-      totalPending,
-      oldestDays,
-    };
-  }
-
-  defaulters.sort((a, b) => b.amount - a.amount);
-
-  return {
-    triggered: true,
-    domain: "receivables",
-    alert: {
-      type: "danger",
-      title: "Pending receivables blocking cash",
-      why: `₹${totalPending.toLocaleString()} pending from ${defaulters.length} customers`,
-      impact: `Oldest payment pending for ${oldestDays} days`,
-      action:
-        "Call top defaulters, offer early payment discount, or pause credit sales",
-      priority: 100,
-      meta: {
-        totalPending,
-        customerCount: defaulters.length,
-        oldestDays,
-        topDefaulters: defaulters.slice(0, 3),
-      },
-    },
-  };
-}
-
-export async function computeSalesDropAlert(
-  email: string
-): Promise<AlertEvaluationResult> {
-  const DROP_THRESHOLD_PERCENT = 15;
-  const MIN_LAST_WEEK_SALES = 5000;
-
-  const today = new Date();
-  const startThisWeek = new Date(today);
-  startThisWeek.setDate(today.getDate() - 7);
-  const startLastWeek = new Date(today);
-  startLastWeek.setDate(today.getDate() - 14);
-
-  const sales = await LedgerEntry.find({
-    email,
-    voucherType: { $in: ["Sale", "SaleReturn"] },
-    isReversal: false,
-    date: { $gte: startLastWeek },
-  })
-    .select("voucherType amount date")
-    .lean();
-
-  let thisWeekSales = 0;
-  let lastWeekSales = 0;
-
-  for (const entry of sales) {
-    const amt =
-      entry.voucherType === "SaleReturn"
-        ? -(entry.amount || 0)
-        : entry.amount || 0;
-    if (entry.date >= startThisWeek) {
-      thisWeekSales += amt;
-    } else {
-      lastWeekSales += amt;
-    }
-  }
-
-  thisWeekSales = roundMoney(thisWeekSales);
-  lastWeekSales = roundMoney(lastWeekSales);
-
-  if (lastWeekSales < MIN_LAST_WEEK_SALES) {
-    return {
-      triggered: false,
-      domain: "sales-drop",
-      summary: "Insufficient baseline sales for comparison",
-      checkedWindow: "Last 14 days",
-      reason: "Insufficient last week sales for comparison",
-    };
-  }
-
-  const dropPercent =
-    ((lastWeekSales - thisWeekSales) / lastWeekSales) * 100;
-
-  if (dropPercent < DROP_THRESHOLD_PERCENT) {
-    return {
-      triggered: false,
-      domain: "sales-drop",
-      summary: "Sales volume is stable",
-      checkedWindow: "Last 14 days",
-      lastWeekSales,
-      thisWeekSales,
-      dropPercent: Number(dropPercent.toFixed(2)),
-    };
-  }
-
-  const revenueDiff = roundMoney(lastWeekSales - thisWeekSales);
-
-  return {
-    triggered: true,
-    domain: "sales-drop",
-    alert: {
-      type: "danger",
-      title: "Sales dropped significantly",
-      why: `Sales dropped ${dropPercent.toFixed(1)}% compared to last week`,
-      impact: `₹${revenueDiff.toLocaleString()} less revenue`,
-      action: "Follow up customers, review pricing, or push promotions",
-      metric: Number(dropPercent.toFixed(2)),
-      priority: 95,
-    },
-    debug: {
-      lastWeekSales,
-      thisWeekSales,
-    },
-  };
-}
-
-export async function computeStockStagnationAlert(
-  email: string
-): Promise<AlertEvaluationResult & { count?: number; alerts?: AlertPayload[] }> {
-  const DAYS_THRESHOLD = 14;
-  const MIN_BLOCKED_VALUE = 10000;
-
-  const [lastSalesAgg, stock] = await Promise.all([
-    LedgerEntry.aggregate<{ _id: string; lastSaleAt: Date }>([
-      {
-        $match: {
-          email,
-          voucherType: "Sale",
-          isReversal: false,
-        },
-      },
-      {
-        $group: {
-          _id: "$itemName",
-          lastSaleAt: { $max: "$date" },
-        },
-      },
-    ]),
-    TotalStock.find({ email, quantity: { $gt: 0 } })
-      .select("name quantity price")
-      .lean(),
-  ]);
-
-  const lastSaleMap = new Map<string, Date>();
-  for (const row of lastSalesAgg) {
-    if (row._id && row.lastSaleAt) {
-      lastSaleMap.set(row._id, row.lastSaleAt);
-    }
-  }
-
-  const now = Date.now();
-  const alerts: AlertPayload[] = [];
-
-  for (const item of stock) {
-    const itemName = item.name;
-    // TotalStock.price stores cumulative stock value at cost
-    const stockValue = roundMoney(Math.max(0, item.price || 0));
-    if (stockValue < MIN_BLOCKED_VALUE) continue;
-
-    const lastSaleDate = lastSaleMap.get(itemName);
-    const daysSinceLastSale = lastSaleDate
-      ? Math.max(0, Math.floor((now - new Date(lastSaleDate).getTime()) / 86_400_000))
-      : null;
-
-    if (daysSinceLastSale !== null && daysSinceLastSale < DAYS_THRESHOLD) continue;
-
-    alerts.push({
-      type: "warning",
-      title: "Stock not moving",
-      why:
-        daysSinceLastSale === null
-          ? `${itemName} has never been sold`
-          : `${itemName} hasn’t sold in ${daysSinceLastSale} days`,
-      impact: `₹${stockValue.toLocaleString()} blocked in inventory`,
-      action: "Discount, bundle, or stop reordering this product",
-      entity: {
-        type: "product",
-        name: itemName,
-      },
-      metric: daysSinceLastSale ?? 999,
-      priority: 90,
+  const dates = new Map(layers.map(l => [sku(l._id.name, l._id.unit), l.since]));
+  const quantities = new Map(products.map(p => [String(p._id), p.quantity]));
+  const result = new Map(stock.map(s => [sku(s.name, s.unit), s]));
+  for (const p of products) {
+    const id = sku(p.name, p.unit);
+    if (p.isService) { result.delete(id); continue; }
+    const value = result.get(id);
+    result.set(id, {
+      name: p.name, unit: p.unit, price: value?.price ?? 0, sellingPrice: p.sellingPrice,
+      quantity: p.productType === "composite" ? calculateCompositeStockFromMap(p, quantities) : value?.quantity ?? p.quantity,
     });
   }
+  return [...result].map(([id, s]) => ({ ...s, since: dates.get(id) }));
+}
 
-  alerts.sort((a, b) => b.priority - a.priority);
-
-  if (alerts.length === 0) {
-    return {
-      triggered: false,
-      domain: "stock-stagnation",
-      summary: "No stagnant stock above threshold",
-      checkedWindow: `Last ${DAYS_THRESHOLD} days`,
-      count: 0,
-      alerts: [],
-    };
+export async function briefing(email: string, now = new Date()) {
+  const date = { $gte: new Date(day(now) - 179 * DAY), $lt: new Date(day(now) + DAY) };
+  const unavailable: string[] = [];
+  async function source<T>(label: string, query: PromiseLike<T>) {
+    try { return await query; }
+    catch { unavailable.push(label); return undefined; }
   }
+  const [lines, stock, parties, bills, receipts, records] = await Promise.all([
+    source("Ledger", LedgerEntry.find({ email, date, voucherType: { $in: ["Sale","SaleReturn","Purchase","PurchaseReturn","Expense"] } })
+      .select("date createdAt voucherType voucherNo itemName unit amount costAmount creditQty debitQty partyName reversedEntryId").lean<Line[]>()),
+    source("Stock", loadStock(email, date.$lt)),
+    source("Parties", Party.find({ email }).select("name type paymentTerms totalSales totalReceived totalPurchases totalPaid").lean<Account[]>()),
+    source("Invoices", Document.find({ email, date, docType: { $in: ["INV", null] }, "eInvoice.status": { $ne: "CANCELLED" } })
+      .select("date type voucherNo total party.name party.paymentTerms items.name items.unit").lean<Bill[]>()),
+    source("Receipts", Payment.find({ email, type: "RECEIVE", date: { $gte: new Date(day(now) - 30 * DAY), $lt: date.$lt } })
+      .select("date createdAt partyName amount").lean<Receipt[]>()),
+    AlertActivity.find({ email, $or: [{ key: "settings" }, { at: { $gte: new Date(+now - 90 * DAY) } }] })
+      .select("-_id -email -__v").sort({ at: -1 }).lean<RecordRow[]>(),
+  ]);
+  if (!lines && !parties) throw new Error("Business records unavailable");
+  const custom = records.find(r => r.key === "settings")?.settings;
+  const settings = validSettings(custom) ? custom : defaults;
+  const result = analyse({ lines, stock: lines ? stock : undefined, parties, bills }, now, settings);
+  const visible = reconcile(result.alerts, records, now, !unavailable.length);
+  const report = {
+    ...result, ...visible, count: visible.alerts.length, settings, checkedAt: now.toISOString(),
+    unavailable, outcomes: outcomes(records, lines, receipts, now),
+  };
+  return { report, signals: result.alerts };
+}
 
-  return {
-    triggered: true,
-    domain: "stock-stagnation",
-    count: alerts.length,
-    alerts,
-    alert: alerts[0],
+function engine(kind: string) {
+  return async (email: string) => {
+    const { signals, report } = await briefing(email);
+    const alerts = signals.filter(s => s.kind === kind);
+    return { domain: kind, triggered: !!alerts.length, count: alerts.length, alerts, alert: alerts[0],
+      unavailable: report.unavailable, notes: report.notes };
   };
 }
+export const computeStockStagnationAlert = engine("stock-stagnation");
+export const computeSalesDropAlert = engine("sales-drop");
+export const computeReceivablesAlert = engine("receivables");
+export const computeHighMarginAlert = engine("high-margin");

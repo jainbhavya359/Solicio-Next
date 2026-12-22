@@ -543,6 +543,7 @@ export default function TransactionBuilder({
   ]);
 
   const handleSubmit = async (e: React.FormEvent) => {
+    const form = e.currentTarget as HTMLFormElement;
     e.preventDefault();
     if (!email) return;
     setFormErrors([]);
@@ -632,6 +633,7 @@ export default function TransactionBuilder({
         setShowDocModal(true);
 
         // Reset draft cleanly
+        delete form.dataset.edited;
         setLines([createEmptyLine()]);
         setPartyName("");
         setPartyGstin("");
@@ -696,6 +698,8 @@ export default function TransactionBuilder({
 
       <form
         onSubmit={handleSubmit}
+        data-has-draft={lines.some(line => !!line.product) || !!partyName}
+        aria-busy={submitting}
         className={embedded ? undefined : styles.panelBody}
         style={{ display: "grid", gap: 16 }}
       >
@@ -727,6 +731,7 @@ export default function TransactionBuilder({
                   <span className={styles.fieldLabel}>Date</span>
                   <input
                     id={`${fieldId}-date`}
+                    data-shortcut={isSale ? "sale" : "purchase"}
                     type="date"
                     value={txDate}
                     onChange={(e) => setTxDate(e.target.value)}

@@ -1,199 +1,153 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import axios from "axios";
-import { AlertTriangle, Bell, CheckCircle2, ShieldCheck, Target, Zap } from "lucide-react";
-import AlertCard, { type AlertItem } from "./AlertCard";
-import TodaysDecisions from "./TodaysDecision";
-import styles from "@/src/features/dashboard/Dashboard.module.css";
+import { ChartColumn, History, RefreshCw, SlidersHorizontal } from "lucide-react";
+import { categories, defaults, limits, rupees, type Briefing, type Settings, type Signal } from "@/src/lib/alerts/types";
+import { subMoney, sumMoney } from "@/src/utils/money";
+import AlertCard, { type Update } from "./AlertCard";
+import styles from "./Alerts.module.css";
 
-interface HealthSignal {
-  summary?: string;
-  confidence?: string;
+function when(value: string) {
+  return new Date(value).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
 }
 
-export default function AlertsFeed({ email }: { email: string }) {
-  const [alerts, setAlerts] = useState<AlertItem[]>([]);
-  const [health, setHealth] = useState<HealthSignal[]>([]);
-  const [loadedEmail, setLoadedEmail] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  const loading = Boolean(email) && loadedEmail !== email;
-
-  useEffect(() => {
-    if (!email) return;
-    const controller = new AbortController();
-
-    axios
-      .get("/api/alerts", { params: { email }, signal: controller.signal })
-      .then((res) => {
-        setAlerts(res.data.alerts || []);
-        setHealth(res.data.healthSignals || []);
-        setError(null);
-      })
-      .catch((err) => {
-        if (axios.isCancel(err)) return;
-        setError("Unable to load alerts right now.");
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoadedEmail(email);
-      });
-
-    return () => controller.abort();
-  }, [email]);
-
-  if (loading) {
-    return (
-      <div className={styles.loadingBox} role="status">
-        <span className={styles.spinner} aria-hidden="true" />
-        <span>Analyzing business signals…</span>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className={styles.errorBanner} role="alert">
-        <span>{error}</span>
-      </div>
-    );
-  }
-
-  const criticalCount = alerts.filter((a) => a.type === "danger").length;
-
-  if (alerts.length === 0) {
-    return (
-      <section className={styles.healthPanel} aria-label="Alerts status">
-        <div className={styles.panelHeader}>
-          <div className={styles.panelHeaderLeft}>
-            <span className={styles.iconTile} data-tone="positive">
-              <ShieldCheck size={20} aria-hidden="true" />
-            </span>
-            <div>
-              <h3 className={styles.panelTitle}>Operations look clear</h3>
-              <p className={styles.panelSubtitle}>No actionable alerts flagged today</p>
-            </div>
-          </div>
-          <span className={styles.pill} data-tone="positive">
-            All clear
-          </span>
-        </div>
-
-        {health.length > 0 && (
-          <div className={styles.panelBody}>
-            <div className={styles.twoCol}>
-              {health.map((h, i) => (
-                <div key={i} className={styles.metricTileRow} style={{ justifyContent: "flex-start" }}>
-                  <CheckCircle2 size={16} aria-hidden="true" style={{ color: "var(--brand)", flexShrink: 0 }} />
-                  <div>
-                    <p style={{ fontSize: "0.9rem", fontWeight: 540 }}>{h.summary}</p>
-                    {h.confidence && <p className={styles.fieldHint}>{h.confidence} confidence</p>}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </section>
-    );
-  }
-
-  return (
-    <div className={styles.sectionStack}>
-      <div className={styles.toolbar}>
-        <div className={styles.panelHeaderLeft}>
-          <span className={styles.iconTile}>
-            <Bell size={19} aria-hidden="true" />
-          </span>
-          <div>
-            <h2 className={styles.panelTitle}>Prioritized alerts feed</h2>
-            <p className={styles.panelSubtitle}>
-              Operational signals and recommended actions for your business
-            </p>
-          </div>
-        </div>
-      </div>
-
-      <div className={styles.kpiGrid}>
-        <article className={styles.kpiTile}>
-          <div className={styles.kpiTop}>
-            <span className={styles.iconTileSmall} data-tone="warning">
-              <Zap size={16} aria-hidden="true" />
-            </span>
-          </div>
-          <div>
-            <p className={styles.kpiLabel}>Pending actions</p>
-            <p className={styles.kpiValue}>{alerts.length}</p>
-          </div>
-        </article>
-        <article className={styles.kpiTile}>
-          <div className={styles.kpiTop}>
-            <span className={styles.iconTileSmall} data-tone="critical">
-              <AlertTriangle size={16} aria-hidden="true" />
-            </span>
-          </div>
-          <div>
-            <p className={styles.kpiLabel}>Critical issues</p>
-            <p className={styles.kpiValue}>{criticalCount}</p>
-          </div>
-        </article>
-        <article className={styles.kpiTile}>
-          <div className={styles.kpiTop}>
-            <span className={styles.iconTileSmall} data-tone="positive">
-              <ShieldCheck size={16} aria-hidden="true" />
-            </span>
-          </div>
-          <div>
-            <p className={styles.kpiLabel}>Healthy signals</p>
-            <p className={styles.kpiValue}>{health.length}</p>
-          </div>
-        </article>
-        <article className={styles.kpiTile}>
-          <div className={styles.kpiTop}>
-            <span className={styles.iconTileSmall}>
-              <Target size={16} aria-hidden="true" />
-            </span>
-          </div>
-          <div>
-            <p className={styles.kpiLabel}>Monitoring</p>
-            <p className={styles.kpiValue}>Active</p>
-          </div>
-        </article>
-      </div>
-
-      <div className={styles.sectionStack}>
-        {alerts.map((alert, i) => (
-          <AlertCard key={i} alert={alert} />
-        ))}
-      </div>
-
-      {health.length > 0 && (
-        <section className={styles.healthPanel}>
-          <div className={styles.panelHeader}>
-            <div className={styles.panelHeaderLeft}>
-              <span className={styles.iconTile} data-tone="positive">
-                <ShieldCheck size={19} aria-hidden="true" />
-              </span>
-              <div>
-                <h3 className={styles.panelTitle}>Healthy signals</h3>
-                <p className={styles.panelSubtitle}>Areas performing within target thresholds</p>
-              </div>
-            </div>
-          </div>
-          <div className={styles.panelBody}>
-            <div className={styles.threeCol}>
-              {health.map((h, i) => (
-                <div key={i} className={styles.metricTileRow} style={{ justifyContent: "flex-start" }}>
-                  <CheckCircle2 size={15} aria-hidden="true" style={{ color: "var(--brand)", flexShrink: 0 }} />
-                  <span style={{ fontSize: "0.88rem" }}>{h.summary}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-      )}
-
-      <TodaysDecisions alerts={alerts} />
+function Preferences({ current, save, busy }: { current: Settings; save: (settings: Settings) => void; busy: boolean }) {
+  const [form, setForm] = useState(current);
+  return <form className={styles.box} onSubmit={e => { e.preventDefault(); save(form); }}>
+    <h3>Alert thresholds</h3>
+    <div className={styles.fields}>
+      {(Object.keys(limits) as (keyof Settings)[]).map(key => {
+        const [name, min, max] = limits[key];
+        return <label key={key}>{name}<input type="number" min={min} max={max} required
+          value={Number.isNaN(form[key]) ? "" : form[key]}
+          onChange={e => setForm({ ...form, [key]: e.target.valueAsNumber })} /></label>;
+      })}
     </div>
-  );
+    <div className={styles.row}>
+      <button className={styles.primary} disabled={busy}>Save thresholds</button>
+      <button type="button" onClick={() => setForm(defaults)}>Use defaults</button>
+    </div>
+  </form>;
+}
+
+function Results({ data }: { data: Briefing }) {
+  const [funds, setFunds] = useState("");
+  const { sales, cost, receipts, customers } = data.outcomes;
+  const money = (value: number | null) => value === null ? "Unavailable" : rupees(value);
+  return <div className={styles.box}>
+    <h3>After recorded actions · Last 30 days</h3>
+    <p>Receipts after reminders <b>{money(receipts)}</b> · Net sales after outreach <b>{money(sales)}</b> · Returning buyers <b>{customers ?? "Unavailable"}</b> · Slow stock sold at cost <b>{money(cost)}</b></p>
+    <p>These are subsequent transactions for the same customer or product. They can overlap and don’t prove an action caused a sale.</p>
+    <h3>Next 7 days</h3>
+    <p>{data.forecast === undefined ? "Sales forecast needs 7 selling days in the previous 28 complete days." :
+      "Estimated net sales of " + rupees(data.forecast) + " based on the last 4 complete weeks. Sales are not cash receipts."}</p>
+    {data.due !== undefined && data.due > 0 && <>
+      <p>{rupees(data.due)} in supplier balances due or overdue with confirmed terms. Check other obligations separately.</p>
+      <label>Funds available for these bills (₹)<input type="number" min="0" step="0.01" value={funds} onChange={e => setFunds(e.target.value)} /></label>
+      {funds !== "" && +funds >= 0 && <output>{+funds >= data.due ? "These bills are covered." : "Estimated shortfall of " + rupees(subMoney(data.due, +funds))}</output>}
+    </>}
+  </div>;
+}
+
+const filters = ["All actions", ...categories, "Act today", "History", "Resolved"] as const;
+type Filter = typeof filters[number];
+
+export default function AlertsFeed({ email, onNavigate }: { email: string; onNavigate: (signal: Signal) => void }) {
+  const [data, setData] = useState<Briefing>();
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [panel, setPanel] = useState("");
+  const [filter, setFilter] = useState<Filter>("All actions");
+  const [limit, setLimit] = useState(10);
+  const pending = useRef<AbortController | null>(null);
+  const load = useCallback(async (change?: Update | { settings: Settings }) => {
+    pending.current?.abort();
+    const controller = new AbortController();
+    pending.current = controller;
+    const { signal } = controller;
+    setBusy(true);
+    setError("");
+    let saved = false;
+    try {
+      if (change) {
+        await axios.patch("/api/alerts", { email, ...change }, { signal });
+        saved = true;
+        if ("settings" in change) setPanel("");
+      }
+      const result = await axios.get<Briefing>("/api/alerts", { params: { email }, signal });
+      if (!signal.aborted) setData(result.data);
+    } catch (err) {
+      if (!signal.aborted) setError(axios.isAxiosError(err) && err.response?.data?.error ||
+        (saved ? "Saved, but the latest results could not be loaded." : change ? "Could not save this change." : "Could not refresh your alerts."));
+    } finally {
+      if (!signal.aborted) setBusy(false);
+    }
+  }, [email]);
+  useEffect(() => {
+    void load();
+    return () => pending.current?.abort();
+  }, [load]);
+
+  const choose = (value: Filter) => { setFilter(value); setLimit(10); };
+  const toggle = (value: string) => () => setPanel(panel === value ? "" : value);
+  const retry = error && <div className={styles.row} role="alert">{error}<button type="button" onClick={() => load()}>Retry</button></div>;
+  if (!data) return <div className={styles.feed}>{retry || <p role="status">Checking sales, stock and balances…</p>}</div>;
+  const { alerts, history, unavailable } = data;
+  const past = filter === "History" || filter === "Resolved";
+  const rows = history.filter(r => filter === "Resolved" ? r.resolved : !r.resolved);
+  const filtered = alerts.filter(s => filter === "All actions" || filter === s.category || filter === s.label);
+  const count = past ? rows.length : filtered.length;
+  const repeat = alerts.filter(s => s.kind === "repeat" || s.kind === "retention");
+  const balances = alerts.filter(s => s.kind === "receivables");
+  const stock = alerts.filter(s => s.kind === "stock-stagnation");
+  const value = (list: Signal[], sources: string[]) => sources.some(s => unavailable.includes(s)) ? "Unavailable" : rupees(sumMoney(list.map(s => s.amount)));
+  const tiles: [Filter, string, string, string][] = [
+    ["Act today", "Act today", String(alerts.filter(s => s.label === "Act today").length), "Urgent actions"],
+    ["Grow sales", "Repeat sales estimate", value(repeat, ["Ledger","Stock","Parties"]), repeat.length + " potential buyers"],
+    ["Collections", "Flagged balances", value(balances, ["Parties"]), balances.length + " to review"],
+    ["Inventory", "Slow stock at cost", value(stock, ["Ledger","Stock"]), stock.length + " slow items"],
+  ];
+  return <div className={styles.feed} aria-busy={busy}>
+    <div className={styles.header}>
+      <div><h2>Today’s briefing</h2><p role="status">{busy ? "Updating…" : "Checked " + when(data.checkedAt) + " IST · Open actions only"}</p></div>
+      <div className={styles.row}>
+        <button type="button" onClick={toggle("results")} aria-expanded={panel === "results"}><ChartColumn size={16} /> Results & forecast</button>
+        <button type="button" onClick={toggle("settings")} aria-expanded={panel === "settings"}><SlidersHorizontal size={16} /> Thresholds</button>
+        <button type="button" disabled={busy} onClick={() => load()} aria-label="Refresh alerts"><RefreshCw size={16} /></button>
+      </div>
+    </div>
+    {retry}
+    {!!unavailable.length && <p role="alert" className={styles.warning}>Some checks are incomplete. Unavailable data · {unavailable.join(", ")}. Refresh to retry.</p>}
+    {panel === "settings" && <Preferences current={data.settings} busy={busy} save={settings => load({ settings })} />}
+    {panel === "results" && <Results data={data} />}
+    <div className={styles.tiles}>
+      {tiles.map(([target, label, number, hint]) => <button type="button" key={target} onClick={() => choose(target)} aria-pressed={filter === target}>
+        <span>{label}</span><strong>{number}</strong><span>{hint}</span>
+      </button>)}
+    </div>
+    <div className={styles.filters} role="group" aria-label="Filter alerts">
+      {filters.map(f => <button key={f} type="button" aria-pressed={filter === f} onClick={() => choose(f)}>
+        {f === "History" && <History size={15} />}{f}{f === "All actions" && " (" + alerts.length + ")"}
+      </button>)}
+    </div>
+    {past && <p>Latest actions per alert over 90 days. Resolved means the condition is no longer flagged under your current thresholds.</p>}
+    {!count && <div className={styles.box} role="status">
+      {past ? "No recorded actions in this view." : filter !== "All actions" ? "No open actions in this category." :
+        unavailable.length ? "No actions from the available checks." : "No open actions meet your current thresholds."}
+    </div>}
+    {past ? rows.slice(0,limit).map(r => <article key={r.signal.id} className={styles.box}>
+      <h3>{r.signal.title}</h3>
+      <p>{r.resolved ? "Resolved" : r.state === "followed" ? "Action recorded" : r.state} · {when(r.at)} {r.reason && " · " + r.reason}</p>
+      {!r.resolved && <div className={styles.row}>
+        {r.until && <span>Hidden until {when(r.until)}</span>}
+        <button disabled={busy} type="button" onClick={() => load({ id: r.signal.id, state: "open" })}>Restore</button>
+      </div>}
+    </article>) : filtered.slice(0,limit).map(s => <AlertCard key={s.id} signal={s} busy={busy} save={load} onNavigate={onNavigate} />)}
+    {count > limit && <button type="button" onClick={() => setLimit(n => n + 10)}>Show more ({count - limit} remaining)</button>}
+    {!!data.notes.length && <details className={styles.notes} open={!alerts.length}>
+      <summary>Needs more data ({data.notes.length})</summary>
+      {data.notes.map(n => <p key={n}>{n}</p>)}
+    </details>}
+  </div>;
 }

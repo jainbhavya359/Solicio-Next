@@ -39,6 +39,7 @@ export default function UniversalSearchBox({
       <Search size={18} aria-hidden="true" style={{ color: "var(--muted)", flexShrink: 0 }} />
       <input
         ref={inputRef}
+        data-shortcut="search"
         value={value}
         placeholder={placeholder || "Search ledger records…"}
         onChange={(e) => setValue(e.target.value)}
