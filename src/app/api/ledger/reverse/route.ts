@@ -9,6 +9,7 @@ import { StockLayer } from "@/src/models/StockLayerModel";
 import { generateVoucherNo } from "@/src/utils/voucher";
 import { Products } from "@/src/models/ProductModel";
 import { Party } from "@/src/models/PartyModel";
+import { Document } from "@/src/models/DocumentModel";
 import { REVERSAL_VOUCHER_MAP } from "@/src/utils/voucherRules";
 import { roundMoney } from "@/src/utils/money";
 
@@ -51,6 +52,25 @@ export async function POST(req: NextRequest) {
         { error: "Unsupported voucher type for reversal" },
         { status: 400 }
       );
+    }
+
+    if (original.voucherType === "Sale") {
+      const linkedDoc = await Document.findOne(
+        { email, voucherNo: original.voucherNo, type: "Invoice" },
+        { "eInvoice.status": 1, "eInvoice.irn": 1 }
+      ).session(session);
+
+      if (linkedDoc?.eInvoice?.status === "GENERATED" && linkedDoc.eInvoice.irn) {
+        await session.abortTransaction();
+        return NextResponse.json(
+          {
+            error:
+              "Cannot reverse a sale with an active registered IRN. Cancel the IRN first (within 24 hours) or issue a Credit Note (CRN).",
+            errorCode: "IRN_ACTIVE",
+          },
+          { status: 409 }
+        );
+      }
     }
 
     if (original.voucherType === "Purchase") {

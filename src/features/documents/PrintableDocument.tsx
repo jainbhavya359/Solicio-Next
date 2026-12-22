@@ -223,7 +223,9 @@ function ThermalReceipt({
         <div className="flex flex-col items-center my-2">
           <QrCodeImage value={doc.eInvoice.signedQrCode} size={90} />
           {doc.eInvoice.mode === "SANDBOX_SIMULATED" && (
-            <p className="text-[8px] mt-0.5">SANDBOX / SIMULATED</p>
+            <p className="text-[8px] mt-0.5 font-semibold">
+              SANDBOX / SIMULATED — NOT FILED WITH GST PORTAL
+            </p>
           )}
         </div>
       )}
@@ -407,7 +409,7 @@ function SingleCopySheet({
               </span>
               {doc.eInvoice.mode === "SANDBOX_SIMULATED" && (
                 <span className="px-1.5 py-0.5 rounded border border-slate-700 text-[8px] font-bold uppercase tracking-wider text-slate-800">
-                  Sandbox / Simulated
+                  Sandbox / Simulated — Not filed with GST Portal
                 </span>
               )}
             </div>

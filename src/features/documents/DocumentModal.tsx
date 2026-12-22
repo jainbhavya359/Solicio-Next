@@ -10,6 +10,7 @@ import {
   Code2,
   Copy,
   Download,
+  ExternalLink,
   FileCheck2,
   Printer,
   SlidersHorizontal,
@@ -304,6 +305,16 @@ export default function DocumentModal({
           </div>
 
           <div className={styles.buttonRow}>
+            <a
+              href={`/${isSaleInvoice ? "invoice" : "bill"}/${encodeURIComponent(voucherNo)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={styles.quietButton}
+              style={{ textDecoration: "none" }}
+            >
+              <ExternalLink size={15} aria-hidden="true" />
+              Open page
+            </a>
             <button
               type="button"
               onClick={() => setShowPrintConfig((v) => !v)}
