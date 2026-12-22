@@ -13,9 +13,9 @@ const sales = [
 ];
 
 const areas = [
-  { icon: Package, label: "Inventory", description: "Know what’s in stock", href: "#feature-inventory" },
-  { icon: ChartNoAxesColumn, label: "Sales & purchases", description: "See how you’re trading", href: "#feature-sales" },
-  { icon: Wallet, label: "Cash flow", description: "Track what’s coming in", href: "#feature-cash" },
+  { icon: Package, label: "Books & GST", description: "Registers, GSTR-1 & GSTR-2B", href: "#gst-books" },
+  { icon: ChartNoAxesColumn, label: "Sales & FIFO stock", description: "Margins, trends & Rule 46 bills", href: "#feature-sales" },
+  { icon: Wallet, label: "Alerts & health", description: "Catch low stock & ITC risk early", href: "#insights" },
 ];
 
 function DashboardPreview() {
@@ -55,8 +55,8 @@ function DashboardPreview() {
               <dd>₹3,28,500</dd>
             </div>
             <div>
-              <dt><Wallet size={14} aria-hidden="true" /> To collect</dt>
-              <dd>₹15,200</dd>
+              <dt><Wallet size={14} aria-hidden="true" /> GSTR-2B matched</dt>
+              <dd>96.4% ITC</dd>
             </div>
           </dl>
         </div>
@@ -74,10 +74,10 @@ export default function HeroSection() {
     <section className={`${styles.container} ${styles.hero}`} aria-labelledby="home-title">
       <div className={styles.heroGrid}>
         <div className={styles.heroCopy}>
-          <p className={styles.heroLabel}>Business management for small teams</p>
+          <p className={styles.heroLabel}>Inventory, books & GST workspace for Indian SMBs</p>
           <h1 id="home-title">A clearer view<br className={styles.heroBreak} /> of your business.</h1>
           <p className={styles.heroDescription}>
-            Track stock, record sales and purchases, and see where your money goes. Solicio puts the day’s work and the bigger picture in one place.
+            Maintain clean books, export GSTR-1, reconcile GSTR-2B, print Tally-style tax invoices, and catch low stock or ITC risks early—all inside one fast workspace.
           </p>
           <div className={styles.buttonRow}>
             <HomePrimaryLink className={styles.primaryButton} label="Get started free" />

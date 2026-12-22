@@ -6,15 +6,15 @@ import styles from "./Homepage.module.css";
 
 const homeNavigation = [
   { href: "#features", label: "Features" },
+  { href: "#gst-books", label: "Books & GST" },
   { href: "#how-it-works", label: "How it works" },
   { href: "#insights", label: "Insights" },
-  { href: "#pricing", label: "Pricing" },
 ];
 
 const featuresNavigation = [
   { href: "/", label: "Home" },
   { href: "#feature-directory", label: "All tools" },
-  { href: "/#pricing", label: "Pricing" },
+  { href: "/#gst-books", label: "Books & GST" },
   { href: "/contact", label: "Contact" },
 ];
 
@@ -110,7 +110,7 @@ function MarketingFooter({ page }: { page: MarketingPage }) {
         <div className={styles.footerMain}>
           <div>
             <Brand page={page} />
-            <p>Stock, sales, and cash flow for small businesses.</p>
+            <p>Inventory, books, GST, and cash flow for small businesses.</p>
           </div>
           <nav aria-label="Footer navigation" className={styles.footerLinks}>
             {pages[page].features.startsWith("/") ? (
@@ -119,9 +119,9 @@ function MarketingFooter({ page }: { page: MarketingPage }) {
               <a href={pages[page].features}>Features</a>
             )}
             {page === "home" ? (
-              <a href="#pricing">Pricing</a>
+              <a href="#gst-books">Books & GST</a>
             ) : (
-              <Link href="/#pricing" prefetch={false}>Pricing</Link>
+              <Link href="/#gst-books" prefetch={false}>Books & GST</Link>
             )}
             <Link href="/dashboard" prefetch={false}>Dashboard</Link>
             <Link href="/about" prefetch={false}>About</Link>
