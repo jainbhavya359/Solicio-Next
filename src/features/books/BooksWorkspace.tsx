@@ -109,6 +109,15 @@ function shortDate(iso: string): string {
   });
 }
 
+function formatTaxBreakupHint(row: { cgst: number; sgst: number; igst: number; cess: number }): string {
+  const parts: string[] = [];
+  if (row.cgst > 0) parts.push(`C ₹${row.cgst.toLocaleString("en-IN")}`);
+  if (row.sgst > 0) parts.push(`S ₹${row.sgst.toLocaleString("en-IN")}`);
+  if (row.igst > 0) parts.push(`I ₹${row.igst.toLocaleString("en-IN")}`);
+  if (row.cess > 0) parts.push(`Cess ₹${row.cess.toLocaleString("en-IN")}`);
+  return parts.length > 0 ? parts.join(" · ") : "No tax";
+}
+
 function gstr2bBadge(status: Gstr2bReadiness): { label: string; tone: "positive" | "warning" | "critical" | undefined } {
   switch (status) {
     case "READY_TO_MATCH":
@@ -601,14 +610,11 @@ export default function BooksWorkspace({ email }: { email: string }) {
                     <table className={styles.resultsTable}>
                       <thead>
                         <tr>
-                          <th>Date</th>
-                          <th>Bill No</th>
+                          <th>Bill No / Date</th>
                           <th>Supplier / GSTIN</th>
                           <th>Supply / POS</th>
                           <th style={{ textAlign: "right" }}>Taxable</th>
-                          <th style={{ textAlign: "right" }}>CGST</th>
-                          <th style={{ textAlign: "right" }}>SGST</th>
-                          <th style={{ textAlign: "right" }}>IGST</th>
+                          <th style={{ textAlign: "right" }}>GST</th>
                           <th style={{ textAlign: "right" }}>Total</th>
                           <th>GSTR-2B</th>
                           <th style={{ textAlign: "right" }}>View</th>
@@ -619,8 +625,10 @@ export default function BooksWorkspace({ email }: { email: string }) {
                           const badge = gstr2bBadge(row.gstr2bReadiness);
                           return (
                             <tr key={row.id}>
-                              <td style={{ whiteSpace: "nowrap", color: "var(--muted)" }}>{shortDate(row.date)}</td>
-                              <td style={{ fontWeight: 580, fontFamily: "monospace" }}>{row.voucherNo}</td>
+                              <td>
+                                <div style={{ fontWeight: 580, fontFamily: "monospace", whiteSpace: "nowrap" }}>{row.voucherNo}</div>
+                                <div className={styles.fieldHint}>{shortDate(row.date)}</div>
+                              </td>
                               <td>
                                 <div style={{ fontWeight: 560 }}>{row.supplierName}</div>
                                 <div className={styles.fieldHint} style={{ fontFamily: row.supplierGstin ? "monospace" : undefined }}>
@@ -631,11 +639,12 @@ export default function BooksWorkspace({ email }: { email: string }) {
                                 <div>{row.supplyType}{row.reverseCharge === "Y" ? " · RCM" : ""}</div>
                                 <div className={styles.fieldHint}>{row.placeOfSupply}</div>
                               </td>
-                              <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{money(row.taxableValue)}</td>
-                              <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums", color: "var(--muted)" }}>{money(row.cgst)}</td>
-                              <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums", color: "var(--muted)" }}>{money(row.sgst)}</td>
-                              <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums", color: "var(--muted)" }}>{money(row.igst)}</td>
-                              <td style={{ textAlign: "right", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>{money(row.invoiceTotal)}</td>
+                              <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{money(row.taxableValue)}</td>
+                              <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+                                <div style={{ fontWeight: 560, whiteSpace: "nowrap" }}>{money(row.totalTax)}</div>
+                                <div className={styles.fieldHint}>{formatTaxBreakupHint(row)}</div>
+                              </td>
+                              <td style={{ textAlign: "right", fontWeight: 600, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{money(row.invoiceTotal)}</td>
                               <td>
                                 <span className={styles.pill} data-tone={badge.tone}>{badge.label}</span>
                               </td>
@@ -695,14 +704,11 @@ export default function BooksWorkspace({ email }: { email: string }) {
                     <table className={styles.resultsTable}>
                       <thead>
                         <tr>
-                          <th>Date</th>
-                          <th>Invoice No</th>
+                          <th>Invoice No / Date</th>
                           <th>Buyer / GSTIN</th>
                           <th>Supply / POS</th>
                           <th style={{ textAlign: "right" }}>Taxable</th>
-                          <th style={{ textAlign: "right" }}>CGST</th>
-                          <th style={{ textAlign: "right" }}>SGST</th>
-                          <th style={{ textAlign: "right" }}>IGST</th>
+                          <th style={{ textAlign: "right" }}>GST</th>
                           <th style={{ textAlign: "right" }}>Total</th>
                           <th>e-Invoice</th>
                           <th style={{ textAlign: "right" }}>View</th>
@@ -713,8 +719,10 @@ export default function BooksWorkspace({ email }: { email: string }) {
                           const badge = eInvoiceBadge(row.eInvoiceStatus);
                           return (
                             <tr key={row.id}>
-                              <td style={{ whiteSpace: "nowrap", color: "var(--muted)" }}>{shortDate(row.date)}</td>
-                              <td style={{ fontWeight: 580, fontFamily: "monospace" }}>{row.voucherNo}</td>
+                              <td>
+                                <div style={{ fontWeight: 580, fontFamily: "monospace", whiteSpace: "nowrap" }}>{row.voucherNo}</div>
+                                <div className={styles.fieldHint}>{shortDate(row.date)}</div>
+                              </td>
                               <td>
                                 <div style={{ fontWeight: 560 }}>{row.buyerName}</div>
                                 <div className={styles.fieldHint} style={{ fontFamily: row.buyerGstin ? "monospace" : undefined }}>
@@ -725,11 +733,12 @@ export default function BooksWorkspace({ email }: { email: string }) {
                                 <div>{row.supplyType}</div>
                                 <div className={styles.fieldHint}>{row.placeOfSupply}</div>
                               </td>
-                              <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{money(row.taxableValue)}</td>
-                              <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums", color: "var(--muted)" }}>{money(row.cgst)}</td>
-                              <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums", color: "var(--muted)" }}>{money(row.sgst)}</td>
-                              <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums", color: "var(--muted)" }}>{money(row.igst)}</td>
-                              <td style={{ textAlign: "right", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>{money(row.invoiceTotal)}</td>
+                              <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{money(row.taxableValue)}</td>
+                              <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>
+                                <div style={{ fontWeight: 560, whiteSpace: "nowrap" }}>{money(row.totalTax)}</div>
+                                <div className={styles.fieldHint}>{formatTaxBreakupHint(row)}</div>
+                              </td>
+                              <td style={{ textAlign: "right", fontWeight: 600, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{money(row.invoiceTotal)}</td>
                               <td>
                                 <span className={styles.pill} data-tone={badge.tone}>{badge.label}</span>
                               </td>
@@ -936,7 +945,7 @@ export default function BooksWorkspace({ email }: { email: string }) {
                 </article>
               </div>
 
-              <div className={styles.twoCol}>
+              <div className={styles.adaptiveGrid}>
                 <div className={styles.tableCard}>
                   <div className={styles.panelHeader}>
                     <h3 className={styles.panelTitle}>HSN / SAC summary — Sales</h3>

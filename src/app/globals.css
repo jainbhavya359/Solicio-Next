@@ -33,12 +33,84 @@ body {
   @apply w-full mt-2 px-4 py-3 rounded-xl bg-white border border-slate-200 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 outline-none text-slate-900 placeholder-slate-400;
 }
 
+/* Industry-ready A4 GST invoice / bill printing */
+@page {
+  size: A4 portrait;
+  margin: 10mm;
+}
+
 @media print {
+  html,
   body {
-    background: white;
+    background: #fff !important;
+    color: #0f172a !important;
+    height: auto !important;
+    overflow: visible !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
 
-  .print {
-    display: none;
+  [data-no-print="true"] {
+    display: none !important;
+  }
+
+  /* When printing a modal invoice/bill, hide the entire dashboard behind the portal */
+  body.solicio-printing > *:not([data-solicio-print-portal="true"]) {
+    display: none !important;
+  }
+
+  [data-solicio-print-portal="true"] {
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
+    width: 100% !important;
+    height: auto !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #fff !important;
+    overflow: visible !important;
+  }
+
+  [data-solicio-print-portal="true"] [data-print-card="true"] {
+    width: 100% !important;
+    max-width: none !important;
+    max-height: none !important;
+    height: auto !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: #fff !important;
+    overflow: visible !important;
+    display: block !important;
+  }
+
+  [data-solicio-print-portal="true"] [data-print-body="true"] {
+    padding: 0 !important;
+    margin: 0 !important;
+    overflow: visible !important;
+    display: block !important;
+    height: auto !important;
+    max-height: none !important;
+  }
+
+  [data-solicio-print-sheet="true"] {
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+  }
+
+  [data-print-avoid-break="true"] {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  thead {
+    display: table-header-group;
+  }
+
+  tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 }

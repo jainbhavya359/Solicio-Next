@@ -80,7 +80,7 @@ export default function StockHistory({ data }: { data: Record<string, unknown>[]
         </article>
       </div>
 
-      <div className={styles.twoCol} style={{ alignItems: "start" }}>
+      <div className={styles.adaptiveGrid}>
         <StockHistoryTable
           title="Purchases"
           subtitle="Stock added to inventory"

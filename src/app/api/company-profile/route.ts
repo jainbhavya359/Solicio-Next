@@ -3,6 +3,7 @@ import { CompanyProfile } from "@/src/models/CompanyProfileModel";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
 import { CACHE_KEYS, CACHE_TTL, cacheHeaders, getOrSetCache, invalidateCache } from "@/src/lib/cache/redis";
 import { isValidGSTIN, isValidPincode, resolveStateByCode, resolveStateCode } from "@/src/utils/gstCodes";
+import { normalizePrintSettings } from "@/src/utils/printSettings";
 import { NextRequest, NextResponse } from "next/server";
 
 export async function POST(req: NextRequest) {
@@ -11,6 +12,22 @@ export async function POST(req: NextRequest) {
     const authResult = await requireAuthenticatedBusiness(payload?.email);
     if (!authResult.ok) return authResult.response;
     const email = authResult.email;
+
+    // Support updating ONLY printSettings directly from Settings or DocumentModal
+    if (payload?.printSettingsOnly && payload?.printSettings) {
+      await connect();
+      const normalized = normalizePrintSettings(payload.printSettings);
+      const profile = await CompanyProfile.findOneAndUpdate(
+        { email },
+        {
+          $set: { printSettings: normalized },
+          $setOnInsert: { email, name: "Business" },
+        },
+        { upsert: true, returnDocument: "after" }
+      );
+      await invalidateCache(CACHE_KEYS.companyProfile(email));
+      return NextResponse.json({ success: true, profile, printSettings: normalized });
+    }
 
     if (!payload?.name || !String(payload.name).trim()) {
       return NextResponse.json(
@@ -84,6 +101,10 @@ export async function POST(req: NextRequest) {
         branch: payload.bankDetails.branch ? String(payload.bankDetails.branch).trim() : undefined,
         upiId: payload.bankDetails.upiId ? String(payload.bankDetails.upiId).trim() : undefined,
       };
+    }
+
+    if (payload.printSettings && typeof payload.printSettings === "object") {
+      updateDoc.printSettings = normalizePrintSettings(payload.printSettings);
     }
 
     const profile = await CompanyProfile.findOneAndUpdate(

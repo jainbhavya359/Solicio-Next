@@ -58,6 +58,8 @@ import { formatLocalDateYMD } from "@/src/utils/dates";
 import type { Loan } from "../loan_licenses/ActiveLoans";
 import type { SelectedStockProduct } from "../stock/StockReport";
 import OnboardingModal, { type CompanyProfileData } from "./OnboardingModal";
+import PrintSettingsPanel from "../documents/PrintSettingsPanel";
+import { DEFAULT_PRINT_SETTINGS, normalizePrintSettings, type PrintSettings } from "@/src/utils/printSettings";
 import marketing from "@/src/components/home/Homepage.module.css";
 import styles from "./Dashboard.module.css";
 
@@ -214,6 +216,7 @@ export default function Dashboard() {
   const [stockHistoryData, setStockHistoryData] = useState<Record<string, unknown>[] | null>(null);
   const [slowMovingData, setSlowMovingData] = useState<SlowMovingDataPayload | null>(null);
   const [companyProfile, setCompanyProfile] = useState<CompanyProfileData | null>(null);
+  const [printSettings, setPrintSettings] = useState<PrintSettings>(DEFAULT_PRINT_SETTINGS);
   const [showOnboarding, setShowOnboarding] = useState(false);
 
   // Check first-time onboarding status once per session
@@ -223,8 +226,11 @@ export default function Dashboard() {
     axios
       .get("/api/company-profile", { params: { email }, signal: controller.signal })
       .then((res) => {
-        const profile = (res.data || null) as CompanyProfileData | null;
+        const profile = (res.data || null) as (CompanyProfileData & { printSettings?: Partial<PrintSettings> }) | null;
         setCompanyProfile(profile);
+        if (profile?.printSettings) {
+          setPrintSettings(normalizePrintSettings(profile.printSettings));
+        }
         if (!profile || !profile.onboardingCompleted) {
           setShowOnboarding(true);
         }
@@ -753,6 +759,14 @@ export default function Dashboard() {
             {activeSection === "settings" && (
               <section id="settings" className={styles.sectionStack}>
                 {email && <CompanyProfileForm email={email} />}
+                {email && (
+                  <PrintSettingsPanel
+                    email={email}
+                    value={printSettings}
+                    onChange={setPrintSettings}
+                    onSaved={(saved) => setPrintSettings(saved)}
+                  />
+                )}
                 <div className={styles.panelCard}>
                   <UserProfile
                     routing="hash"

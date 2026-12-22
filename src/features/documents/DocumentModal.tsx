@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import axios from "axios";
 import toast from "react-hot-toast";
 import {
@@ -11,10 +12,18 @@ import {
   Download,
   FileCheck2,
   Printer,
+  SlidersHorizontal,
   X,
 } from "lucide-react";
 import PrintableDocument, { type PrintableDocData } from "./PrintableDocument";
+import PrintSettingsPanel from "./PrintSettingsPanel";
 import PersistentErrorPanel from "@/src/components/ui/PersistentErrorPanel";
+import {
+  DEFAULT_PRINT_SETTINGS,
+  getPageCssForPaperSize,
+  normalizePrintSettings,
+  type PrintSettings,
+} from "@/src/utils/printSettings";
 import {
   explainApiError,
   explainNicIssue,
@@ -22,6 +31,7 @@ import {
   type RawValidationIssue,
 } from "@/src/utils/errorExplainer";
 import styles from "@/src/features/dashboard/Dashboard.module.css";
+import marketing from "@/src/components/home/Homepage.module.css";
 
 interface DocumentModalProps {
   open: boolean;
@@ -51,16 +61,35 @@ export default function DocumentModal({
   const [jsonPayload, setJsonPayload] = useState<Record<string, unknown> | null>(null);
   const [loadingJson, setLoadingJson] = useState(false);
 
+  const [showPrintConfig, setShowPrintConfig] = useState(false);
+  const [printSettings, setPrintSettings] = useState<PrintSettings>(DEFAULT_PRINT_SETTINGS);
+  const [theme, setTheme] = useState<string | null>(null);
+
+  // Sync light/dark theme from dashboard root so CSS variables resolve inside the body portal
+  useEffect(() => {
+    if (!open) return;
+    const root = document.getElementById("solicio-dashboard") || document.querySelector("[data-solicio-theme-root]");
+    const readTheme = () => setTheme(root?.getAttribute("data-theme") || null);
+    readTheme();
+    if (!root) return;
+    const observer = new MutationObserver(readTheme);
+    observer.observe(root, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => observer.disconnect();
+  }, [open]);
+
   const requestKey = `${email}:${voucherNo}`;
   const loading = open && Boolean(voucherNo) && Boolean(email) && loadedKey !== requestKey;
 
   useEffect(() => {
     if (!open || !voucherNo || !email) return;
     const controller = new AbortController();
-    axios
-      .get("/api/document", { params: { email, voucherNo }, signal: controller.signal })
-      .then((res) => {
-        setDocData(res.data);
+    Promise.all([
+      axios.get("/api/document", { params: { email, voucherNo }, signal: controller.signal }),
+      axios.get("/api/company-profile", { params: { email }, signal: controller.signal }),
+    ])
+      .then(([docRes, profRes]) => {
+        setDocData(docRes.data);
+        setPrintSettings(normalizePrintSettings(profRes.data?.printSettings));
         setIssues([]);
         setPanelHeading(undefined);
         setShowJson(false);
@@ -77,10 +106,39 @@ export default function DocumentModal({
     return () => controller.abort();
   }, [open, voucherNo, email, requestKey]);
 
-  if (!open) return null;
+  // Lock background scroll while modal is open
+  useEffect(() => {
+    if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [open]);
+
+  if (!open || typeof document === "undefined") return null;
 
   const isSaleInvoice = docData?.type === "Invoice";
   const irnStatus = docData?.eInvoice?.status || "NOT_APPLICABLE";
+
+  const handlePrint = () => {
+    // Inject dynamic @page rule matching selected paper size (A4 / A5 / 80mm thermal)
+    const styleEl = document.createElement("style");
+    styleEl.setAttribute("data-solicio-page-size", "true");
+    styleEl.textContent = `@media print { ${getPageCssForPaperSize(printSettings.paperSize)} }`;
+    document.head.appendChild(styleEl);
+
+    document.body.classList.add("solicio-printing");
+    const cleanup = () => {
+      document.body.classList.remove("solicio-printing");
+      styleEl.remove();
+      window.removeEventListener("afterprint", cleanup);
+    };
+    window.addEventListener("afterprint", cleanup);
+    window.print();
+    // Safety cleanup for browsers that don't fire afterprint reliably
+    setTimeout(cleanup, 1000);
+  };
 
   const handleLoadJson = async () => {
     if (showJson) {
@@ -158,9 +216,7 @@ export default function DocumentModal({
         } | undefined;
         if (data?.issues?.length) {
           setIssues(data.issues.map(explainNicIssue));
-          setPanelHeading(
-            "e-Invoice blocked — fix these required GST portal fields"
-          );
+          setPanelHeading("e-Invoice blocked — fix these required GST portal fields");
           if (data.schema) setJsonPayload(data.schema);
         } else {
           setIssues([
@@ -214,18 +270,27 @@ export default function DocumentModal({
     }
   };
 
-  return (
+  return createPortal(
     <div
-      className={`${styles.modalBackdrop} print:static print:bg-transparent print:p-0`}
+      data-solicio-print-portal="true"
+      data-theme={theme || undefined}
+      className={`${marketing.home} ${styles.modalBackdrop}`}
+      style={{
+        minHeight: 0,
+        background: "color-mix(in srgb, #101b14 68%, transparent)",
+        ["--risk" as string]: "light-dark(#8b3540, #f2b6c0)",
+        ["--risk-bg" as string]: "light-dark(#f9e7ea, #4a2c34)",
+      }}
       role="dialog"
       aria-modal="true"
       aria-labelledby="document-modal-title"
     >
       <div
-        className={`${styles.modalCardWide} print:max-w-none print:max-h-none print:border-0 print:rounded-none`}
-        style={{ maxWidth: 920 }}
+        data-print-card="true"
+        className={styles.modalCardWide}
+        style={{ maxWidth: 940 }}
       >
-        <div className={`${styles.modalHeader} print:hidden`}>
+        <div data-no-print="true" className={styles.modalHeader}>
           <div className={styles.panelHeaderLeft}>
             <span className={styles.iconTile} data-tone="positive">
               <CheckCircle2 size={20} aria-hidden="true" />
@@ -239,9 +304,18 @@ export default function DocumentModal({
           </div>
 
           <div className={styles.buttonRow}>
-            <button type="button" onClick={() => window.print()} className={styles.primaryButton}>
+            <button
+              type="button"
+              onClick={() => setShowPrintConfig((v) => !v)}
+              className={styles.quietButton}
+              aria-expanded={showPrintConfig}
+            >
+              <SlidersHorizontal size={15} aria-hidden="true" />
+              {showPrintConfig ? "Hide config" : "Configure"}
+            </button>
+            <button type="button" onClick={handlePrint} className={styles.primaryButton}>
               <Printer size={16} aria-hidden="true" />
-              Print
+              Print / PDF
             </button>
             <button type="button" onClick={onClose} className={styles.iconAction} aria-label="Close">
               <X size={18} aria-hidden="true" />
@@ -249,10 +323,22 @@ export default function DocumentModal({
           </div>
         </div>
 
-        <div className={`${styles.modalBody} print:p-0 print:overflow-visible`} style={{ display: "grid", gap: 14 }}>
+        <div data-print-body="true" className={styles.modalBody}>
+          {/* Live Tally-style Print Configuration Panel */}
+          {showPrintConfig && (
+            <div data-no-print="true">
+              <PrintSettingsPanel
+                email={email}
+                value={printSettings}
+                onChange={setPrintSettings}
+                compact
+                onSaved={(saved) => setPrintSettings(saved)}
+              />
+            </div>
+          )}
           {/* Persistent Explained Error / Validation Panel */}
           {issues.length > 0 && (
-            <div className="print:hidden">
+            <div data-no-print="true">
               <PersistentErrorPanel
                 heading={panelHeading}
                 issues={issues}
@@ -266,7 +352,7 @@ export default function DocumentModal({
 
           {/* IRP JSON v1.1 Preview Drawer */}
           {showJson && jsonPayload && (
-            <div className={`${styles.fieldGroup} print:hidden`} style={{ gap: 10 }}>
+            <div data-no-print="true" className={styles.fieldGroup} style={{ gap: 10 }}>
               <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
                 <h4 className={styles.fieldGroupTitle} style={{ margin: 0 }}>
                   Official NIC e-Invoice Schema v1.1 JSON
@@ -302,7 +388,7 @@ export default function DocumentModal({
 
           {/* Inline 24h Cancel Form */}
           {showCancelForm && (
-            <div className={`${styles.fieldGroup} print:hidden`}>
+            <div data-no-print="true" className={styles.fieldGroup}>
               <h4 className={styles.fieldGroupTitle}>Cancel IRN (allowed within 24 hours of acknowledgement)</h4>
               <div className={styles.formGrid}>
                 <label className={styles.field}>
@@ -345,8 +431,8 @@ export default function DocumentModal({
               <span>Loading document…</span>
             </div>
           ) : docData ? (
-            <div style={{ background: "#fff", color: "#192820", borderRadius: 12, overflow: "hidden" }}>
-              <PrintableDocument type={docData.type} doc={docData} />
+            <div style={{ background: "#fff", color: "#0f172a", borderRadius: 10 }}>
+              <PrintableDocument type={docData.type} doc={docData} printSettings={printSettings} />
             </div>
           ) : (
             <div className={styles.errorBanner} role="alert">
@@ -355,7 +441,7 @@ export default function DocumentModal({
           )}
         </div>
 
-        <div className={`${styles.modalFooter} print:hidden`} style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
+        <div data-no-print="true" className={styles.modalFooter} style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
           <div className={styles.buttonRow}>
             {isSaleInvoice && (
               <>
@@ -400,6 +486,7 @@ export default function DocumentModal({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

@@ -33,6 +33,26 @@ const CompanyProfileSchema = new Schema(
       branch: String,
       upiId: String,
     },
+
+    printSettings: {
+      paperSize: { type: String, enum: ["A4", "A5", "THERMAL_80"], default: "A4" },
+      template: { type: String, enum: ["CLASSIC", "MODERN", "SIMPLE"], default: "CLASSIC" },
+      copyLabel: { type: String, default: "Original for Recipient" },
+      copies: { type: Number, default: 1 },
+      showLogo: { type: Boolean, default: true },
+      showSellerGstin: { type: Boolean, default: true },
+      showBuyerGstin: { type: Boolean, default: true },
+      showHsnSummary: { type: Boolean, default: true },
+      showTaxColumns: { type: Boolean, default: true },
+      showBankDetails: { type: Boolean, default: true },
+      showAmountInWords: { type: Boolean, default: true },
+      showDeclaration: { type: Boolean, default: true },
+      showSignatory: { type: Boolean, default: true },
+      showQrCode: { type: Boolean, default: true },
+      showRemarks: { type: Boolean, default: true },
+      declarationText: String,
+      footerNote: String,
+    },
   },
   { timestamps: true }
 );

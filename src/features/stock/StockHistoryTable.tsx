@@ -46,8 +46,8 @@ export default function StockHistoryTable({ title, subtitle, rows, type }: Props
           <p>No {type.toLowerCase()} records yet.</p>
         </div>
       ) : (
-        <div className={styles.resultsTableWrap} style={{ maxHeight: 420, overflowY: "auto" }}>
-          <table className={styles.resultsTable} style={{ minWidth: 420 }}>
+        <div className={styles.resultsTableWrap}>
+          <table className={styles.resultsTable}>
             <thead>
               <tr>
                 <th>Date</th>
