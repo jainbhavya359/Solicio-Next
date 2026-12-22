@@ -1,6 +1,12 @@
 import connect from "@/src/dbConfig/dbConnection";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
-import { CACHE_KEYS, CACHE_TTL, getOrSetCache, invalidateCache } from "@/src/lib/cache/redis";
+import {
+  bumpLedgerCacheVersion,
+  CACHE_KEYS,
+  CACHE_TTL,
+  getOrSetCache,
+  invalidateCache,
+} from "@/src/lib/cache/redis";
 import mongoose from "mongoose";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -393,7 +399,10 @@ export async function POST(req: NextRequest) {
     if (partyName !== "Cash") {
       keysToInvalidate.push(CACHE_KEYS.parties(email));
     }
-    await invalidateCache(...keysToInvalidate);
+    await Promise.all([
+      invalidateCache(...keysToInvalidate),
+      bumpLedgerCacheVersion(email),
+    ]);
 
     return NextResponse.json({ success: true, voucherNo, total: totals.total });
   } catch (err: unknown) {

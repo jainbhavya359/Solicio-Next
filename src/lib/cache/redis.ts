@@ -84,6 +84,10 @@ function formatSafeErrorReason(prefix: string, err: unknown): string {
 /**
  * Centralized, tenant-isolated cache keys.
  * Every business-scoped key includes the normalized business email so tenants never share entries.
+ *
+ * Financial overview / cash-flow / health keys also include a monotonic per-business `ledgerRev`
+ * version number so every committed ledger mutation invalidates ALL cached date ranges in O(1)
+ * without scanning Redis.
  */
 export const CACHE_KEYS = {
   companyProfile: (email: string) => `solicio:biz:${normalizeEmail(email)}:company-profile`,
@@ -92,6 +96,13 @@ export const CACHE_KEYS = {
   licenses: (email: string) => `solicio:biz:${normalizeEmail(email)}:licenses`,
   loans: (email: string) => `solicio:biz:${normalizeEmail(email)}:loans`,
   inventory: (email: string) => `solicio:biz:${normalizeEmail(email)}:inventory`,
+  ledgerVersion: (email: string) => `solicio:biz:${normalizeEmail(email)}:ledger-rev`,
+  overview: (email: string, rev: number, from: string, to: string, todayIST: string) =>
+    `solicio:biz:${normalizeEmail(email)}:v${rev}:overview:${from}:${to}:${todayIST}`,
+  cashFlow: (email: string, rev: number, todayIST: string) =>
+    `solicio:biz:${normalizeEmail(email)}:v${rev}:cash-flow:${todayIST}`,
+  healthSummary: (email: string, rev: number, todayIST: string) =>
+    `solicio:biz:${normalizeEmail(email)}:v${rev}:health-summary:${todayIST}`,
   tips: () => "solicio:global:tips",
 } as const;
 
@@ -103,8 +114,43 @@ export const CACHE_TTL = {
   licenses: 900, // 15 minutes — invalidated on create/delete
   loans: 300, // 5 minutes — invalidated on create/delete; daysLeft computed live
   inventory: 180, // 3 minutes — invalidated on product/stock/sale/reversal writes
+  overview: 180, // 3 minutes — version-invalidated on every ledger write
+  cashFlow: 180, // 3 minutes — version-invalidated on every ledger write
+  healthSummary: 300, // 5 minutes — version-invalidated on every ledger write
   tips: 3600, // 1 hour — static global tips pool
 } as const;
+
+/**
+ * Reads the tenant's current ledger cache revision (returns 0 when Redis is disabled/unavailable).
+ */
+export async function getLedgerCacheVersion(email: string): Promise<number> {
+  const redis = getRedis();
+  if (!redis) return 0;
+
+  try {
+    const val = await redis.get<number | string>(CACHE_KEYS.ledgerVersion(email));
+    const parsed = Number(val);
+    return Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed) : 0;
+  } catch (err) {
+    console.warn(`[cache] GET ledger version failed for "${normalizeEmail(email)}":`, err);
+    return 0;
+  }
+}
+
+/**
+ * Atomically increments the tenant's ledger cache revision AFTER a committed DB write,
+ * invalidating all cached overview date ranges, cash flow, and health summary entries in O(1).
+ */
+export async function bumpLedgerCacheVersion(email: string): Promise<void> {
+  const redis = getRedis();
+  if (!redis) return;
+
+  try {
+    await redis.incr(CACHE_KEYS.ledgerVersion(email));
+  } catch (err) {
+    console.warn(`[cache] INCR ledger version failed for "${normalizeEmail(email)}":`, err);
+  }
+}
 
 export type CacheStatus = "HIT" | "MISS" | "BYPASS";
 

@@ -8,6 +8,16 @@
   --risk: light-dark(#8b3540, #f2b6c0);
   --risk-bg: light-dark(#f9e7ea, #4a2c34);
   --sidebar-width: 264px;
+  --sidebar-bg: light-dark(#c9dcc4, var(--surface));
+  --sidebar-footer-bg: light-dark(#bdd2b8, var(--paper));
+  --sidebar-line: light-dark(rgba(25, 40, 32, 0.12), var(--line));
+  --sidebar-ink: light-dark(#192820, var(--ink));
+  --sidebar-muted: light-dark(#35483a, var(--muted));
+  --sidebar-hover: light-dark(rgba(25, 40, 32, 0.08), var(--wash));
+  --sidebar-surface: light-dark(rgba(255, 255, 255, 0.56), var(--surface));
+  --sidebar-active-bg: light-dark(#26543d, #c8e7b1);
+  --sidebar-active-ink: light-dark(#fff, #192a18);
+  --sidebar-active-border: transparent;
 }
 
 /* Mobile Header */
@@ -59,8 +69,9 @@
   flex-direction: column;
   width: var(--sidebar-width);
   height: 100svh;
-  background: var(--surface);
-  border-right: 1px solid var(--line);
+  background: var(--sidebar-bg);
+  color: var(--sidebar-ink);
+  border-right: 1px solid light-dark(#b3c8ae, var(--line));
   transition: transform 220ms cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 
@@ -70,15 +81,28 @@
   justify-content: space-between;
   gap: 12px;
   padding: 20px 20px 18px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--sidebar-line);
 }
 
 .sidebarBrand {
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  color: var(--ink);
+  color: var(--sidebar-ink);
   text-decoration: none;
+}
+
+.sidebarBrand > span:first-child {
+  background: var(--brand);
+  color: var(--brand-on);
+}
+
+.sidebarBrand:focus-visible,
+.navLink:focus-visible,
+.navButton:focus-visible,
+.signOutButton:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
 }
 
 .sidebarBrandText {
@@ -95,7 +119,7 @@
 
 .sidebarBrandSub {
   font-size: 0.78rem;
-  color: var(--muted);
+  color: var(--sidebar-muted);
   margin-top: 2px;
 }
 
@@ -112,7 +136,7 @@
   padding: 12px 12px 6px;
   font-size: 0.78rem;
   font-weight: 560;
-  color: var(--muted);
+  color: light-dark(#425747, var(--muted));
 }
 
 .navGroupLabel:first-child {
@@ -131,7 +155,7 @@
   border-radius: 999px;
   border: 1px solid transparent;
   background: transparent;
-  color: var(--muted);
+  color: var(--sidebar-muted);
   font-size: 0.92rem;
   font-weight: 530;
   text-align: left;
@@ -141,13 +165,14 @@
 
 .navLink:hover,
 .navButton:hover {
-  background: var(--wash);
-  color: var(--ink);
+  background: var(--sidebar-hover);
+  color: var(--sidebar-ink);
 }
 
 .navButton[data-active="true"] {
-  background: var(--brand);
-  color: var(--brand-on);
+  background: var(--sidebar-active-bg);
+  color: var(--sidebar-active-ink);
+  border-color: var(--sidebar-active-border);
   font-weight: 580;
 }
 
@@ -169,8 +194,8 @@
 
 .sidebarFooter {
   padding: 12px;
-  border-top: 1px solid var(--line);
-  background: var(--paper);
+  border-top: 1px solid var(--sidebar-line);
+  background: var(--sidebar-footer-bg);
 }
 
 .userCard {
@@ -179,8 +204,8 @@
   gap: 10px;
   padding: 10px;
   border-radius: 14px;
-  background: var(--surface);
-  border: 1px solid var(--line);
+  background: var(--sidebar-surface);
+  border: 1px solid var(--sidebar-line);
 }
 
 .userAvatar {
@@ -190,8 +215,8 @@
   width: 36px;
   height: 36px;
   border-radius: 10px;
-  background: var(--accent);
-  color: var(--accent-ink);
+  background: light-dark(#dcebb2, var(--accent));
+  color: light-dark(#192820, var(--accent-ink));
   font-weight: 620;
   font-size: 0.95rem;
 }
@@ -204,7 +229,7 @@
 .userName {
   font-size: 0.9rem;
   font-weight: 590;
-  color: var(--ink);
+  color: var(--sidebar-ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -212,7 +237,7 @@
 
 .userEmail {
   font-size: 0.78rem;
-  color: var(--muted);
+  color: var(--sidebar-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -228,9 +253,9 @@
   margin-top: 8px;
   padding: 8px 12px;
   border-radius: 999px;
-  border: 1px solid var(--line);
-  background: var(--surface);
-  color: var(--muted);
+  border: 1px solid light-dark(rgba(25, 40, 32, 0.14), var(--line));
+  background: var(--sidebar-surface);
+  color: var(--sidebar-muted);
   font-size: 0.86rem;
   font-weight: 550;
   cursor: pointer;

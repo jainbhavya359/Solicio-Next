@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import mongoose from "mongoose";
 import connect from "@/src/dbConfig/dbConnection";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
-import { CACHE_KEYS, invalidateCache } from "@/src/lib/cache/redis";
+import { bumpLedgerCacheVersion, CACHE_KEYS, invalidateCache } from "@/src/lib/cache/redis";
 import { LedgerEntry } from "@/src/models/LedgerEntryModel";
 import { TotalStock } from "@/src/models/totalStockModel";
 import { StockLayer } from "@/src/models/StockLayerModel";
@@ -208,7 +208,10 @@ export async function POST(req: NextRequest) {
     if (original.partyName && original.partyName !== "Cash") {
       keysToInvalidate.push(CACHE_KEYS.parties(email));
     }
-    await invalidateCache(...keysToInvalidate);
+    await Promise.all([
+      invalidateCache(...keysToInvalidate),
+      bumpLedgerCacheVersion(email),
+    ]);
 
     return NextResponse.json({ success: true, reversal });
   } catch (err: unknown) {

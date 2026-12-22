@@ -20,7 +20,9 @@ function scoreFromDays(days: number | null): number {
 }
 
 
-function categoryFromDays(days: number | null) {
+type MovementCategory = "fast" | "warming" | "slow" | "dead" | "never-sold";
+
+function categoryFromDays(days: number | null): MovementCategory {
   if (days === null) return "never-sold";
   if (days <= 7) return "fast";
   if (days <= 14) return "warming";
@@ -28,11 +30,21 @@ function categoryFromDays(days: number | null) {
   return "dead";
 }
 
-export async function computeStockMovement(email: string) {
+export interface StockRowLite {
+  name: string;
+  unit: string;
+  quantity: number;
+  price?: number;
+}
+
+export async function computeStockMovement(
+  email: string,
+  preloadedStock?: StockRowLite[]
+) {
   const now = Date.now();
 
-  /* ---------- MOVEMENT AGG + STOCK (PARALLEL) ---------- */
-  const [movements, stock] = await Promise.all([
+  /* ---------- MOVEMENT AGG + STOCK (PARALLEL / SHARED) ---------- */
+  const [movements, stockRaw] = await Promise.all([
     LedgerEntry.aggregate<StockMovementAggRow>([
       {
         $match: {
@@ -59,14 +71,18 @@ export async function computeStockMovement(email: string) {
         },
       },
     ]),
-    TotalStock.find(
-      {
-        email,
-        quantity: { $gt: 0 },
-      },
-      { name: 1, unit: 1, quantity: 1, price: 1 }
-    ).lean(),
+    preloadedStock
+      ? Promise.resolve(preloadedStock)
+      : TotalStock.find(
+          {
+            email,
+            quantity: { $gt: 0 },
+          },
+          { name: 1, unit: 1, quantity: 1, price: 1 }
+        ).lean<StockRowLite[]>(),
   ]);
+
+  const stock = stockRaw.filter((s) => (s.quantity ?? 0) > 0);
 
   const movementMap = new Map<string, StockMovementAggRow>();
   movements.forEach(m => {

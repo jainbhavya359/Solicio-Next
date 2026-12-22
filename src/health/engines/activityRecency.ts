@@ -15,53 +15,95 @@ function scoreFromDays(days: number): number {
 export async function computeActivityRecency(email: string) {
   const LOOKBACK_DAYS = 30;
   const today = new Date();
+  const since30 = new Date(today.getTime() - LOOKBACK_DAYS * 86400000);
+  const since7 = new Date(today.getTime() - 7 * 86400000);
+  const since14 = new Date(today.getTime() - 14 * 86400000);
 
-  const entries = await LedgerEntry.find({
-    email,
-    isReversal: false,
-    date: {
-      $gte: new Date(today.getTime() - LOOKBACK_DAYS * 86400000),
+  const [facet] = await LedgerEntry.aggregate<{
+    summary: Array<{
+      lastDate: Date;
+      uniqueDays: string[];
+      recent7: number;
+      prev7: number;
+    }>;
+    mix: Array<{ _id: string; count: number }>;
+  }>([
+    {
+      $match: {
+        email,
+        isReversal: false,
+        date: { $gte: since30 },
+      },
     },
-  })
-    .sort({ date: -1 })
-    .select("date voucherType")
-    .lean();
+    {
+      $facet: {
+        summary: [
+          {
+            $group: {
+              _id: null,
+              lastDate: { $max: "$date" },
+              uniqueDays: {
+                $addToSet: {
+                  $dateToString: { format: "%Y-%m-%d", date: "$date" },
+                },
+              },
+              recent7: {
+                $sum: { $cond: [{ $gte: ["$date", since7] }, 1, 0] },
+              },
+              prev7: {
+                $sum: {
+                  $cond: [
+                    {
+                      $and: [
+                        { $lt: ["$date", since7] },
+                        { $gte: ["$date", since14] },
+                      ],
+                    },
+                    1,
+                    0,
+                  ],
+                },
+              },
+            },
+          },
+        ],
+        mix: [
+          {
+            $group: {
+              _id: "$voucherType",
+              count: { $sum: 1 },
+            },
+          },
+        ],
+      },
+    },
+  ]);
 
-  if (!entries.length) {
+  const summary = facet?.summary?.[0];
+  if (!summary || !summary.lastDate) {
     return {
       activityHealthScore: 0,
       status: "inactive",
     };
   }
 
-  const lastDate = new Date(entries[0].date);
+  const lastDate = new Date(summary.lastDate);
   const daysInactive = Math.floor(
     (today.getTime() - lastDate.getTime()) / 86400000
   );
 
-  const uniqueDays = new Set(
-    entries.map(e => e.date.toISOString().slice(0, 10))
-  ).size;
+  const uniqueDays = summary.uniqueDays?.length ?? 0;
+  const avgGap = LOOKBACK_DAYS / Math.max(1, uniqueDays);
 
-  const avgGap = LOOKBACK_DAYS / uniqueDays;
+  const recent7 = Number(summary.recent7 || 0);
+  const prev7 = Number(summary.prev7 || 0);
 
-  const recent7 = entries.filter(
-    e => today.getTime() - new Date(e.date).getTime() <= 7 * 86400000
-  ).length;
-
-  const prev7 = entries.filter(
-    e =>
-      today.getTime() - new Date(e.date).getTime() > 7 * 86400000 &&
-      today.getTime() - new Date(e.date).getTime() <= 14 * 86400000
-  ).length;
-
-  const trend =
+  const trend: "up" | "down" | "flat" =
     recent7 > prev7 ? "up" : recent7 < prev7 ? "down" : "flat";
 
   const typeCounts: Record<string, number> = {};
-  for (const e of entries) {
-    typeCounts[e.voucherType] =
-      (typeCounts[e.voucherType] ?? 0) + 1;
+  for (const m of facet?.mix ?? []) {
+    typeCounts[m._id] = m.count;
   }
 
   const recencyScore = scoreFromDays(daysInactive);
@@ -71,7 +113,7 @@ export async function computeActivityRecency(email: string) {
     uniqueDays >= 8  ? 10 :
     uniqueDays >= 4  ? 5  : 0;
 
-  const risk =
+  const risk: "normal" | "warning" | "critical" =
     daysInactive <= avgGap * 1.5
       ? "normal"
       : daysInactive <= avgGap * 3

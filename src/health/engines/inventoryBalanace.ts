@@ -11,32 +11,85 @@ function scoreFromRatio(ratio: number): number {
   return 0;                     // overstocked
 }
 
-export async function computeInventoryBalance(email: string) {
+export async function computeInventoryBalance(
+  email: string,
+  preloadedStock?: Array<{ price?: number }>
+) {
   const DAYS = 30;
   const today = new Date();
+  const since30 = new Date(today.getTime() - DAYS * 86400000);
+  const since15 = new Date(today.getTime() - 15 * 86400000);
 
-  /* ---------- STOCK VALUE ---------- */
-  const stock = await TotalStock.find({ email }).select("price").lean();
+  /* ---------- STOCK VALUE + SINGLE LEDGER AGGREGATION (PARALLEL) ---------- */
+  const [stock, aggRows] = await Promise.all([
+    preloadedStock
+      ? Promise.resolve(preloadedStock)
+      : TotalStock.find({ email }).select("price").lean(),
+    LedgerEntry.aggregate<{
+      sales30: number;
+      sales15: number;
+      purchases15: number;
+    }>([
+      {
+        $match: {
+          email,
+          voucherType: { $in: ["Sale", "Purchase"] },
+          isReversal: false,
+          date: { $gte: since30 },
+        },
+      },
+      {
+        $group: {
+          _id: null,
+          sales30: {
+            $sum: {
+              $cond: [
+                { $eq: ["$voucherType", "Sale"] },
+                { $ifNull: ["$amount", 0] },
+                0,
+              ],
+            },
+          },
+          sales15: {
+            $sum: {
+              $cond: [
+                {
+                  $and: [
+                    { $eq: ["$voucherType", "Sale"] },
+                    { $gte: ["$date", since15] },
+                  ],
+                },
+                { $ifNull: ["$amount", 0] },
+                0,
+              ],
+            },
+          },
+          purchases15: {
+            $sum: {
+              $cond: [
+                {
+                  $and: [
+                    { $eq: ["$voucherType", "Purchase"] },
+                    { $gte: ["$date", since15] },
+                  ],
+                },
+                { $ifNull: ["$amount", 0] },
+                0,
+              ],
+            },
+          },
+        },
+      },
+    ]),
+  ]);
 
   const totalStockValue = stock.reduce(
     (s, i) => s + (i.price || 0),
     0
   );
 
-  /* ---------- SALES ---------- */
-  const since = new Date(today.getTime() - DAYS * 86400000);
-
-  const sales = await LedgerEntry.find({
-    email,
-    voucherType: "Sale",
-    isReversal: false,
-    date: { $gte: since },
-  }).select("amount date").lean();
-
-  const totalSalesValue = sales.reduce(
-    (s, e) => s + (e.amount || 0),
-    0
-  );
+  const totals = aggRows[0] ?? { sales30: 0, sales15: 0, purchases15: 0 };
+  const totalSalesValue = Number(totals.sales30 || 0);
 
   const avgDailySales =
     totalSalesValue > 0 ? totalSalesValue / DAYS : 0;
@@ -48,33 +101,10 @@ export async function computeInventoryBalance(email: string) {
       : Infinity;
 
   /* ---------- TREND (15 DAYS) ---------- */
-  const since15 = new Date(today.getTime() - 15 * 86400000);
+  const purchaseValue15 = Number(totals.purchases15 || 0);
+  const salesValue15 = Number(totals.sales15 || 0);
 
-  const purchases15 = await LedgerEntry.find({
-    email,
-    voucherType: "Purchase",
-    isReversal: false,
-    date: { $gte: since15 },
-  }).select("amount").lean();
-
-  const sales15 = await LedgerEntry.find({
-    email,
-    voucherType: "Sale",
-    isReversal: false,
-    date: { $gte: since15 },
-  }).select("amount").lean();
-
-  const purchaseValue15 = purchases15.reduce(
-    (s, p) => s + (p.amount || 0),
-    0
-  );
-
-  const salesValue15 = sales15.reduce(
-    (s, s2) => s + (s2.amount || 0),
-    0
-  );
-
-  const inventoryTrend =
+  const inventoryTrend: "building" | "reducing" | "stable" =
     purchaseValue15 > salesValue15
       ? "building"
       : purchaseValue15 < salesValue15
@@ -94,7 +124,7 @@ export async function computeInventoryBalance(email: string) {
       : 0;
 
   /* ---------- RISK ---------- */
-  const riskLevel =
+  const riskLevel: "healthy" | "watch" | "critical" =
     inventoryCoverDays <= 30
       ? "healthy"
       : inventoryCoverDays <= 60

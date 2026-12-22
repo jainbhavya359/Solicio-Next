@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import connect from "@/src/dbConfig/dbConnection";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
+import { bumpLedgerCacheVersion } from "@/src/lib/cache/redis";
 import { LedgerEntry } from "@/src/models/LedgerEntryModel";
 import { EntryCounter } from "@/src/models/EntryCounterModel";
 import { Document } from "@/src/models/DocumentModel";
@@ -102,6 +103,7 @@ export async function POST(req: NextRequest) {
     );
 
     await session.commitTransaction();
+    await bumpLedgerCacheVersion(email);
     return NextResponse.json({ success: true, entry, doc });
   } catch (err: unknown) {
     if (session.inTransaction()) {

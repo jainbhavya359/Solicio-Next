@@ -6,6 +6,22 @@
 const DEFAULT_TZ_OFFSET_MINUTES = 330; // IST (+05:30)
 
 /**
+ * Formats a Date as YYYY-MM-DD in the business timezone (defaults to IST +05:30).
+ * Safe to use on both Node.js servers (often UTC) and browsers so cache keys and
+ * SSR defaults match the Indian business day.
+ */
+export function formatBusinessDateYMD(
+  date = new Date(),
+  tzOffsetMinutes = DEFAULT_TZ_OFFSET_MINUTES
+): string {
+  const shifted = new Date(date.getTime() + tzOffsetMinutes * 60_000);
+  const year = shifted.getUTCFullYear();
+  const month = String(shifted.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(shifted.getUTCDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+/**
  * Formats a Date as YYYY-MM-DD in local time (avoiding UTC shift from toISOString()).
  */
 export function formatLocalDateYMD(date: Date): string {

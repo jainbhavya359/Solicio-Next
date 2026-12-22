@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import axios from "axios";
@@ -45,15 +45,17 @@ import {
 import KPICards from "./KPICards";
 import {
   fetchAlertsTabData,
+  fetchHealthSummaryData,
   fetchInventoryTabData,
   fetchLedgerTabData,
   fetchLoansTabData,
-  fetchOverviewDashboardData,
+  fetchOverviewCriticalData,
   InventorySummaryPayload,
   LowStockDataPayload,
-  OverviewDashboardResult,
   SlowMovingDataPayload,
 } from "@/src/lib/api/dashboard";
+import type { OverviewCriticalPayload } from "@/src/lib/services/overview";
+import type { BusinessHealthData } from "../health/BusinessHealthCard";
 import { formatLocalDateYMD } from "@/src/utils/dates";
 import type { Loan } from "../loan_licenses/ActiveLoans";
 import type { SelectedStockProduct } from "../stock/StockReport";
@@ -185,7 +187,19 @@ function InventorySkeleton() {
   );
 }
 
-export default function Dashboard() {
+export interface DashboardProps {
+  initialFromDate?: string;
+  initialToDate?: string;
+  initialOverview?: OverviewCriticalPayload | null;
+  initialHealth?: BusinessHealthData | null;
+}
+
+export default function Dashboard({
+  initialFromDate,
+  initialToDate,
+  initialOverview = null,
+  initialHealth = null,
+}: DashboardProps = {}) {
   const { user } = useUser();
   const email = user?.primaryEmailAddress?.emailAddress;
   const { score } = useCreditStore();
@@ -199,20 +213,46 @@ export default function Dashboard() {
   const [reload, setReload] = useState(false);
   const [product, setProduct] = useState<string | SelectedStockProduct>("");
 
-  // Local business date range (avoids UTC shift)
+  // Business date range initialized from SSR IST defaults when available
   const [fromDate, setFromDate] = useState(() => {
+    if (initialFromDate) return initialFromDate;
     const d = new Date();
     d.setDate(d.getDate() - 7);
     return formatLocalDateYMD(d);
   });
-  const [toDate, setToDate] = useState(() => formatLocalDateYMD(new Date()));
+  const [toDate, setToDate] = useState(
+    () => initialToDate || formatLocalDateYMD(new Date())
+  );
 
-  const [overviewData, setOverviewData] = useState<OverviewDashboardResult | null>(null);
-  const [loadingDashboard, setLoadingDashboard] = useState(true);
+  const [overviewData, setOverviewData] = useState<OverviewCriticalPayload | null>(
+    initialOverview
+  );
+  const [loadingOverview, setLoadingOverview] = useState(!initialOverview);
+  const [refreshingOverview, setRefreshingOverview] = useState(false);
   const [overviewError, setOverviewError] = useState<string | null>(null);
 
+  const [healthSummary, setHealthSummary] = useState<BusinessHealthData | null>(
+    initialHealth
+  );
+  const [loadingHealth, setLoadingHealth] = useState(!initialHealth);
+  const [healthError, setHealthError] = useState<string | null>(null);
+
+  // Track SSR-hydrated snapshot so we skip redundant mount fetches
+  const skippedInitialOverviewRef = useRef(Boolean(initialOverview));
+  const skippedInitialHealthRef = useRef(Boolean(initialHealth));
+  const overviewCacheRef = useRef<Map<string, OverviewCriticalPayload>>(
+    new Map(
+      initialOverview && initialFromDate && initialToDate
+        ? [[`${initialFromDate}|${initialToDate}`, initialOverview]]
+        : []
+    )
+  );
+  const prevReloadRef = useRef(reload);
+
   const [lowStockData, setLowStockData] = useState<LowStockDataPayload | null>(null);
-  const [inventoryData, setInventoryData] = useState<InventorySummaryPayload | null>(null);
+  const [inventoryData, setInventoryData] = useState<InventorySummaryPayload | null>(
+    initialOverview?.inventory ?? null
+  );
   const [stockHistoryData, setStockHistoryData] = useState<Record<string, unknown>[] | null>(null);
   const [slowMovingData, setSlowMovingData] = useState<SlowMovingDataPayload | null>(null);
   const [companyProfile, setCompanyProfile] = useState<CompanyProfileData | null>(null);
@@ -243,37 +283,100 @@ export default function Dashboard() {
   }, [email]);
 
   const loadOverview = useCallback(
-    async (signal?: AbortSignal) => {
+    async (options?: { signal?: AbortSignal; force?: boolean }) => {
       if (!email) return;
-      setLoadingDashboard(true);
+      const signal = options?.signal;
+      const force = options?.force ?? false;
+      const rangeKey = `${fromDate}|${toDate}`;
+
+      const cached = !force ? overviewCacheRef.current.get(rangeKey) : undefined;
+      if (cached) {
+        setOverviewData(cached);
+        if (cached.inventory) setInventoryData(cached.inventory);
+        setLoadingOverview(false);
+        setOverviewError(null);
+      }
+
+      const hasVisibleData = Boolean(cached || overviewData);
+      if (hasVisibleData) {
+        setRefreshingOverview(true);
+      } else {
+        setLoadingOverview(true);
+      }
       setOverviewError(null);
+
       try {
-        const res = await fetchOverviewDashboardData(email, fromDate, toDate, signal);
+        const res = await fetchOverviewCriticalData(email, fromDate, toDate, signal);
         if (signal?.aborted) return;
+        overviewCacheRef.current.set(rangeKey, res);
         setOverviewData(res);
         if (res.inventory) setInventoryData(res.inventory);
-        if (res.errors.critical) {
-          setOverviewError(res.errors.critical);
-        }
       } catch (err) {
         if (axios.isCancel(err) || (err as Error)?.name === "AbortError") return;
         console.error("Overview load error:", err);
         setOverviewError("Unable to load dashboard data. Please try again.");
       } finally {
         if (!signal?.aborted) {
-          setLoadingDashboard(false);
+          setLoadingOverview(false);
+          setRefreshingOverview(false);
         }
       }
     },
-    [email, fromDate, toDate]
+    [email, fromDate, toDate, overviewData]
+  );
+
+  const loadHealth = useCallback(
+    async (signal?: AbortSignal) => {
+      if (!email) return;
+      setLoadingHealth((prev) => (healthSummary ? prev : true));
+      setHealthError(null);
+      try {
+        const res = await fetchHealthSummaryData(email, signal);
+        if (signal?.aborted) return;
+        setHealthSummary(res);
+      } catch (err) {
+        if (axios.isCancel(err) || (err as Error)?.name === "AbortError") return;
+        console.error("Health summary load error:", err);
+        setHealthError("Business health score is temporarily unavailable.");
+      } finally {
+        if (!signal?.aborted) {
+          setLoadingHealth(false);
+        }
+      }
+    },
+    [email, healthSummary]
   );
 
   useEffect(() => {
     if (!email) return;
+    const isReload = prevReloadRef.current !== reload;
+    if (isReload) {
+      prevReloadRef.current = reload;
+      overviewCacheRef.current.clear();
+    }
+
+    if (skippedInitialOverviewRef.current && !isReload) {
+      skippedInitialOverviewRef.current = false;
+      return;
+    }
+
     const controller = new AbortController();
-    loadOverview(controller.signal);
+    loadOverview({ signal: controller.signal, force: isReload });
     return () => controller.abort();
-  }, [email, reload, fromDate, toDate, loadOverview]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [email, reload, fromDate, toDate]);
+
+  useEffect(() => {
+    if (!email) return;
+    if (skippedInitialHealthRef.current) {
+      skippedInitialHealthRef.current = false;
+      return;
+    }
+    const controller = new AbortController();
+    loadHealth(controller.signal);
+    return () => controller.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [email, reload]);
 
   // Lazy-load secondary tab data only when the tab is active
   useEffect(() => {
@@ -525,12 +628,20 @@ export default function Dashboard() {
               {activeSection === "overview" && (
                 <button
                   type="button"
-                  onClick={() => loadOverview()}
-                  disabled={loadingDashboard}
+                  onClick={() => {
+                    overviewCacheRef.current.clear();
+                    loadOverview({ force: true });
+                    loadHealth();
+                  }}
+                  disabled={loadingOverview || refreshingOverview}
                   className={marketing.secondaryButton}
                 >
-                  <RefreshCw size={16} aria-hidden="true" />
-                  Refresh
+                  <RefreshCw
+                    size={16}
+                    aria-hidden="true"
+                    className={refreshingOverview ? "animate-spin" : undefined}
+                  />
+                  {refreshingOverview ? "Updating…" : "Refresh"}
                 </button>
               )}
             </header>
@@ -538,69 +649,83 @@ export default function Dashboard() {
             {/* OVERVIEW SECTION */}
             {activeSection === "overview" && (
               <section id="overview" className={styles.sectionStack}>
-                {loadingDashboard ? (
+                {/* Date Filter Bar stays immediately interactive even while data refreshes */}
+                <div className={styles.filterBar}>
+                  <div className={styles.filterTitle}>
+                    <span className={styles.iconTileSmall}>
+                      <Calendar size={16} aria-hidden="true" />
+                    </span>
+                    <div>
+                      <p className={styles.filterTitleText}>Date range</p>
+                      <p className={styles.filterSubtext}>Filters revenue, profit, and trend insights</p>
+                    </div>
+                  </div>
+
+                  <div className={styles.filterFields}>
+                    <label className={styles.filterLabel}>
+                      <span>From</span>
+                      <input
+                        type="date"
+                        value={fromDate}
+                        onChange={(e) => setFromDate(e.target.value)}
+                        className={styles.filterInput}
+                      />
+                    </label>
+                    <label className={styles.filterLabel}>
+                      <span>To</span>
+                      <input
+                        type="date"
+                        value={toDate}
+                        onChange={(e) => setToDate(e.target.value)}
+                        className={styles.filterInput}
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                {overviewError && (
+                  <div className={styles.errorBanner} role="alert">
+                    <span>{overviewError}</span>
+                    <button
+                      type="button"
+                      onClick={() => loadOverview({ force: true })}
+                      className={styles.quietButton}
+                    >
+                      Retry
+                    </button>
+                  </div>
+                )}
+
+                {loadingOverview && !overviewData ? (
                   <OverviewSkeleton />
                 ) : (
-                  <div className={styles.sectionStack}>
-                    {overviewError && (
-                      <div className={styles.errorBanner} role="alert">
-                        <span>{overviewError}</span>
-                        <button
-                          type="button"
-                          onClick={() => loadOverview()}
-                          className={styles.quietButton}
-                        >
-                          Retry
-                        </button>
-                      </div>
-                    )}
-
-                    {/* Date Filter Bar */}
-                    <div className={styles.filterBar}>
-                      <div className={styles.filterTitle}>
-                        <span className={styles.iconTileSmall}>
-                          <Calendar size={16} aria-hidden="true" />
-                        </span>
-                        <div>
-                          <p className={styles.filterTitleText}>Date range</p>
-                          <p className={styles.filterSubtext}>Filters revenue, profit, and trend insights</p>
-                        </div>
-                      </div>
-
-                      <div className={styles.filterFields}>
-                        <label className={styles.filterLabel}>
-                          <span>From</span>
-                          <input
-                            type="date"
-                            value={fromDate}
-                            onChange={(e) => setFromDate(e.target.value)}
-                            className={styles.filterInput}
-                          />
-                        </label>
-                        <label className={styles.filterLabel}>
-                          <span>To</span>
-                          <input
-                            type="date"
-                            value={toDate}
-                            onChange={(e) => setToDate(e.target.value)}
-                            className={styles.filterInput}
-                          />
-                        </label>
-                      </div>
-                    </div>
-
+                  <div
+                    className={styles.sectionStack}
+                    style={{
+                      opacity: refreshingOverview ? 0.72 : 1,
+                      transition: "opacity 160ms ease",
+                    }}
+                    aria-busy={refreshingOverview}
+                  >
                     {/* KPI Row */}
                     <KPICards data={overviewData?.kpis} />
 
-                    {/* Business Health */}
+                    {/* Business Health loads independently so it never blocks KPIs or charts */}
                     {email && (
-                      overviewData?.errors.healthSummary ? (
+                      healthError ? (
                         <div className={styles.degradedBanner} role="status">
                           <AlertTriangle size={17} aria-hidden="true" />
                           Business health score is temporarily unavailable. Other dashboard figures are still current.
                         </div>
+                      ) : loadingHealth && !healthSummary ? (
+                        <div
+                          className={styles.skeleton}
+                          style={{ height: 220 }}
+                          aria-busy="true"
+                          aria-label="Loading business health score"
+                        />
                       ) : (
-                        <BusinessHealthCard data={overviewData?.healthSummary} />
+                        <BusinessHealthCard data={healthSummary} />
                       )
                     )}
 
@@ -610,14 +735,7 @@ export default function Dashboard() {
                         <CreditGauge score={score} />
                       </div>
 
-                      {overviewData?.errors.cashFlow ? (
-                        <div className={styles.degradedBanner} role="status">
-                          <AlertTriangle size={17} aria-hidden="true" />
-                          Cash flow summary is temporarily unavailable.
-                        </div>
-                      ) : (
-                        <CashFlowWatch data={overviewData?.cashFlow} />
-                      )}
+                      <CashFlowWatch data={overviewData?.cashFlow} />
                     </div>
 
                     {/* Sales Trend & Forecast Insights */}
@@ -626,7 +744,7 @@ export default function Dashboard() {
                         <p>No sales insights available for this date range.</p>
                         <button
                           type="button"
-                          onClick={() => loadOverview()}
+                          onClick={() => loadOverview({ force: true })}
                           className={styles.quietButton}
                         >
                           Reload insights
@@ -658,7 +776,7 @@ export default function Dashboard() {
             {/* INVENTORY SECTION */}
             {activeSection === "inventory" && (
               <section id="inventory" className={styles.sectionStack}>
-                {loadingDashboard ? (
+                {!inventoryData && loadingOverview ? (
                   <InventorySkeleton />
                 ) : (
                   <>

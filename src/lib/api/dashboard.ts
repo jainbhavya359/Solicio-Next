@@ -1,15 +1,10 @@
-import axios, { AxiosRequestConfig } from "axios";
+import axios from "axios";
 import { formatLocalDateYMD } from "@/src/utils/dates";
 import type { CashFlowData } from "@/src/features/Insights/CashFlow";
 import type { BusinessHealthData } from "@/src/features/health/BusinessHealthCard";
 import type { SlowMovingItem } from "@/src/features/Insights/SlowMovingStockView";
 import type { SalesInsightData } from "@/src/features/Insights/SalesTrendInsightsCard";
-
-function percentChange(current: number, previous: number) {
-  if (previous === 0 && current === 0) return 0;
-  if (previous === 0) return 100;
-  return Number((((current - previous) / previous) * 100).toFixed(1));
-}
+import type { OverviewCriticalPayload } from "@/src/lib/services/overview";
 
 export interface DashboardKPIs {
   revenue: { value: number; pct: number };
@@ -18,7 +13,11 @@ export interface DashboardKPIs {
   orders: { value: number; pct: number };
 }
 
-export interface SalesTrendPayload extends SalesInsightData {
+export interface SalesTrendPayload extends Omit<SalesInsightData, "growth"> {
+  growth?: {
+    percentage?: number;
+    direction?: "up" | "down" | "flat";
+  };
   summary?: {
     totalSales?: number;
     avgDailySales?: number;
@@ -112,15 +111,15 @@ function settledValue<T>(
 }
 
 /**
- * Fetches critical-path Overview data in parallel with partial-failure resilience.
- * Secondary tab data (loans, stock history, low-stock, slow-moving) is fetched on demand.
+ * Fetches critical-path Overview data (KPIs, current + previous trends, cash flow,
+ * inventory summary) via the consolidated, Redis-cached `/api/dashboard/overview` endpoint.
  */
-export async function fetchOverviewDashboardData(
+export async function fetchOverviewCriticalData(
   email: string,
   from?: string,
   to?: string,
   signal?: AbortSignal
-): Promise<OverviewDashboardResult> {
+): Promise<OverviewCriticalPayload> {
   const now = new Date();
   const defaultStart = new Date(now);
   defaultStart.setDate(now.getDate() - 7);
@@ -128,99 +127,58 @@ export async function fetchOverviewDashboardData(
   const fromStr = from || formatLocalDateYMD(defaultStart);
   const toStr = to || formatLocalDateYMD(now);
 
-  const startDate = new Date(`${fromStr}T00:00:00`);
-  const endDate = new Date(`${toStr}T00:00:00`);
-  const rangeMs = Math.max(86_400_000, endDate.getTime() - startDate.getTime() + 86_400_000);
-  const prevEndDate = new Date(startDate.getTime() - 86_400_000);
-  const prevStartDate = new Date(startDate.getTime() - rangeMs);
-
-  const prevFromStr = formatLocalDateYMD(prevStartDate);
-  const prevToStr = formatLocalDateYMD(prevEndDate);
-
-  const cfg = (params: Record<string, string>): AxiosRequestConfig => ({
-    params,
+  const res = await axios.get<OverviewCriticalPayload>("/api/dashboard/overview", {
+    params: { email, from: fromStr, to: toStr },
     signal,
   });
+  return res.data;
+}
 
-  const [
-    salesCurrentRes,
-    salesPreviousRes,
-    profitNowRes,
-    profitPrevRes,
-    inventoryRes,
-    cashFlowRes,
-    healthSummaryRes,
-  ] = await Promise.allSettled([
-    axios.get<SalesTrendPayload>("/api/insights/sales-trend", cfg({ email, from: fromStr, to: toStr })),
-    axios.get<SalesTrendPayload>("/api/insights/sales-trend", cfg({ email, from: prevFromStr, to: prevToStr })),
-    axios.get<ProfitLossPayload>("/api/profit-loss", cfg({ email, from: fromStr, to: toStr })),
-    axios.get<ProfitLossPayload>("/api/profit-loss", cfg({ email, from: prevFromStr, to: prevToStr })),
-    axios.get<InventorySummaryPayload>("/api/inventory", cfg({ email })),
-    axios.get<CashFlowData>("/api/cash-flow", cfg({ email })),
-    axios.get<BusinessHealthData>("/api/health/summary", cfg({ email })),
+/**
+ * Fetches Business Health score independently so secondary health diagnostics
+ * never block critical KPI cards or charts.
+ */
+export async function fetchHealthSummaryData(
+  email: string,
+  signal?: AbortSignal
+): Promise<BusinessHealthData> {
+  const res = await axios.get<BusinessHealthData>("/api/health/summary", {
+    params: { email },
+    signal,
+  });
+  return res.data;
+}
+
+/**
+ * Backwards-compatible wrapper that fetches both critical Overview and Health summary
+ * in parallel with partial-failure resilience.
+ */
+export async function fetchOverviewDashboardData(
+  email: string,
+  from?: string,
+  to?: string,
+  signal?: AbortSignal
+): Promise<OverviewDashboardResult> {
+  const [criticalRes, healthRes] = await Promise.allSettled([
+    fetchOverviewCriticalData(email, from, to, signal).then((data) => ({ data })),
+    fetchHealthSummaryData(email, signal).then((data) => ({ data })),
   ]);
 
-  const salesCurrent = settledValue<SalesTrendPayload>(salesCurrentRes);
-  const salesPrevious = settledValue<SalesTrendPayload>(salesPreviousRes);
-  const profitNow = settledValue<ProfitLossPayload>(profitNowRes);
-  const profitPrev = settledValue<ProfitLossPayload>(profitPrevRes);
-  const inventoryNow = settledValue<InventorySummaryPayload>(inventoryRes);
-  const cashFlow = settledValue<CashFlowData>(cashFlowRes);
-  const healthSummary = settledValue<BusinessHealthData>(healthSummaryRes);
-
-  const criticalError =
-    salesCurrent.error || profitNow.error
-      ? "Failed to load core financial metrics. Please retry."
-      : undefined;
-
-  let kpis: DashboardKPIs | null = null;
-  if (!criticalError && salesCurrent.data && profitNow.data) {
-    const currentSales = salesCurrent.data.summary?.totalSales ?? 0;
-    const prevSales = salesPrevious.data?.summary?.totalSales ?? 0;
-
-    const currentProfit = profitNow.data.summary?.netProfit ?? 0;
-    const prevProfit = profitPrev.data?.summary?.netProfit ?? 0;
-
-    const currentOrders =
-      salesCurrent.data.summary?.orderCount ??
-      (salesCurrent.data.timeline || []).filter((d: { sales: number }) => d.sales > 0).length;
-
-    const prevOrders =
-      salesPrevious.data?.summary?.orderCount ??
-      (salesPrevious.data?.timeline || []).filter((d: { sales: number }) => d.sales > 0).length;
-
-    kpis = {
-      revenue: {
-        value: currentSales,
-        pct: percentChange(currentSales, prevSales),
-      },
-      profit: {
-        value: currentProfit,
-        pct: percentChange(currentProfit, prevProfit),
-      },
-      inventory: {
-        value: inventoryNow.data?.summary?.totalQuantity ?? 0,
-        pct: (inventoryNow.data?.summary?.slowStockPct ?? 0) * -1,
-      },
-      orders: {
-        value: currentOrders,
-        pct: percentChange(currentOrders, prevOrders),
-      },
-    };
-  }
+  const critical = settledValue<OverviewCriticalPayload>(criticalRes);
+  const health = settledValue<BusinessHealthData>(healthRes);
 
   return {
-    salesTrend7: salesCurrent.data,
-    salesTrend14: salesPrevious.data,
-    kpis,
-    cashFlow: cashFlow.data,
-    healthSummary: healthSummary.data,
-    inventory: inventoryNow.data,
+    salesTrend7: critical.data?.salesTrend7 ?? null,
+    salesTrend14: critical.data?.salesTrend14 ?? null,
+    kpis: critical.data?.kpis ?? null,
+    cashFlow: critical.data?.cashFlow ?? null,
+    healthSummary: health.data,
+    inventory: critical.data?.inventory ?? null,
     errors: {
-      critical: criticalError,
-      cashFlow: cashFlow.error,
-      healthSummary: healthSummary.error,
-      inventory: inventoryNow.error,
+      critical: critical.error
+        ? "Failed to load core financial metrics. Please retry."
+        : undefined,
+      healthSummary: health.error,
     },
   };
 }

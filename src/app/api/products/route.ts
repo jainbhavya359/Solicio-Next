@@ -2,7 +2,7 @@ import connect from "@/src/dbConfig/dbConnection";
 import { Products } from "@/src/models/ProductModel";
 import { calculateCompositeStockFromMap } from "@/src/utils/compositeStock";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
-import { CACHE_KEYS, CACHE_TTL, cacheHeaders, getOrSetCache, invalidateCache } from "@/src/lib/cache/redis";
+import { bumpLedgerCacheVersion, CACHE_KEYS, CACHE_TTL, cacheHeaders, getOrSetCache, invalidateCache } from "@/src/lib/cache/redis";
 import { normalizeUQC } from "@/src/utils/gstCodes";
 import { roundMoney } from "@/src/utils/money";
 import { NextRequest, NextResponse } from "next/server";
@@ -123,7 +123,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    await invalidateCache(CACHE_KEYS.products(email), CACHE_KEYS.inventory(email));
+    await Promise.all([
+      invalidateCache(CACHE_KEYS.products(email), CACHE_KEYS.inventory(email)),
+      bumpLedgerCacheVersion(email),
+    ]);
 
     return NextResponse.json({
       success: true,
@@ -209,7 +212,10 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: "Product not found" }, { status: 404 });
     }
 
-    await invalidateCache(CACHE_KEYS.products(email), CACHE_KEYS.inventory(email));
+    await Promise.all([
+      invalidateCache(CACHE_KEYS.products(email), CACHE_KEYS.inventory(email)),
+      bumpLedgerCacheVersion(email),
+    ]);
 
     return NextResponse.json({
       success: true,
@@ -275,7 +281,10 @@ export async function DELETE(request: NextRequest) {
     }
 
     await Products.deleteOne({ _id: product._id, email });
-    await invalidateCache(CACHE_KEYS.products(email), CACHE_KEYS.inventory(email));
+    await Promise.all([
+      invalidateCache(CACHE_KEYS.products(email), CACHE_KEYS.inventory(email)),
+      bumpLedgerCacheVersion(email),
+    ]);
 
     return NextResponse.json({
       success: true,
