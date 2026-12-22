@@ -21,6 +21,12 @@ import {
 import AddProductModal from "./AddProductForm";
 import type { RecipeItem, RecipeProduct } from "./RecipeBuilder";
 import DocumentModal from "../documents/DocumentModal";
+import PersistentErrorPanel from "@/src/components/ui/PersistentErrorPanel";
+import {
+  explainApiError,
+  explainNicIssue,
+  type ExplainedIssue,
+} from "@/src/utils/errorExplainer";
 import type { CompanyProfileData } from "../dashboard/OnboardingModal";
 import { UNITS } from "../../utils/store";
 import { formatLocalDateYMD } from "@/src/utils/dates";
@@ -170,6 +176,7 @@ export default function TransactionBuilder({
   const [submitting, setSubmitting] = useState(false);
   const [showDocModal, setShowDocModal] = useState(false);
   const [lastVoucherNo, setLastVoucherNo] = useState("");
+  const [formErrors, setFormErrors] = useState<ExplainedIssue[]>([]);
 
   // Load products, parties, and company profile in parallel
   useEffect(() => {
@@ -428,27 +435,89 @@ export default function TransactionBuilder({
     isSellerGstRegistered &&
     ["B2B", "SEZWP", "SEZWOP", "EXPWP", "EXPWOP"].includes(supplyType);
 
+  // Live pre-save e-Invoice readiness warnings so users fix missing fields before creating an immutable invoice
+  const preSaveEInvoiceWarnings = useMemo<ExplainedIssue[]>(() => {
+    if (!isB2BEInvoiceEligible || !generateEInvoice) return [];
+    const warnings: ExplainedIssue[] = [];
+    const isExport = supplyType === "EXPWP" || supplyType === "EXPWOP";
+
+    if (!isExport) {
+      if (!partyGstin) {
+        warnings.push({ ...explainNicIssue({ code: "3030" }), severity: "warning" });
+      }
+      if (partyAddress.trim().length < 3) {
+        warnings.push({ ...explainNicIssue({ code: "2172", field: "BuyerDtls.Addr1" }), severity: "warning" });
+      }
+      if (partyCity.trim().length < 3) {
+        warnings.push({ ...explainNicIssue({ code: "2172", field: "BuyerDtls.Loc" }), severity: "warning" });
+      }
+      if (!/^[1-9][0-9]{5}$/.test(partyPincode.trim())) {
+        warnings.push({ ...explainNicIssue({ code: "2172", field: "BuyerDtls.Pin" }), severity: "warning" });
+      }
+    }
+
+    validLines.forEach((line, idx) => {
+      if (!/^([0-9]{4}|[0-9]{6}|[0-9]{8})$/.test((line.hsnCode || "").trim())) {
+        warnings.push({
+          ...explainNicIssue({
+            code: "2148",
+            field: `ItemList[${idx}].HsnCd`,
+            message: `Line #${idx + 1} (${line.name}) is missing a valid 4, 6, or 8-digit HSN/SAC code.`,
+          }),
+          severity: "warning",
+        });
+      }
+    });
+
+    return warnings;
+  }, [
+    isB2BEInvoiceEligible,
+    generateEInvoice,
+    supplyType,
+    partyGstin,
+    partyAddress,
+    partyCity,
+    partyPincode,
+    validLines,
+  ]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email) return;
+    setFormErrors([]);
 
     if (validLines.length === 0) {
-      toast.error("Please add at least one product with a valid quantity and rate.");
+      setFormErrors([
+        {
+          title: "No valid line items added",
+          explanation: "Every invoice or purchase bill needs at least one product with quantity > 0.",
+          suggestedFix: "Select a product in Item #1, enter a valid quantity and rate, then try saving again.",
+          severity: "error",
+        },
+      ]);
       return;
     }
 
     if (stockIssues.size > 0) {
-      toast.error("One or more items exceed available stock.");
+      setFormErrors([
+        {
+          title: "Insufficient stock available",
+          explanation: Array.from(stockIssues.values()).join(". "),
+          suggestedFix:
+            "Lower the quantity on the highlighted item(s), or record a Purchase bill first to replenish stock.",
+          severity: "error",
+        },
+      ]);
       return;
     }
 
     if (partyGstin && !isValidGSTIN(partyGstin)) {
-      toast.error("Party GSTIN looks invalid — please verify the 15-character GSTIN.");
+      setFormErrors([explainNicIssue({ code: "3030" })]);
       return;
     }
 
     if (isSale && supplyType === "B2B" && !partyGstin) {
-      toast.error("B2B supply requires the buyer's GSTIN (or switch supply type to B2C).");
+      setFormErrors([explainNicIssue({ code: "3030" })]);
       return;
     }
 
@@ -514,10 +583,17 @@ export default function TransactionBuilder({
         reloadSetter?.(!reload);
       }
     } catch (err: unknown) {
-      const msg = axios.isAxiosError(err)
-        ? (err.response?.data as { error?: string } | undefined)?.error
+      const data = axios.isAxiosError(err)
+        ? (err.response?.data as { error?: string; errorCode?: string } | undefined)
         : undefined;
-      toast.error(msg || (isSale ? "Failed to record sale" : "Failed to record purchase"));
+      setFormErrors([
+        explainApiError({
+          message: data?.error,
+          status: axios.isAxiosError(err) ? err.response?.status : undefined,
+          errorCode: data?.errorCode,
+          context: isSale ? "saving sales invoice" : "saving purchase bill",
+        }),
+      ]);
     } finally {
       setSubmitting(false);
     }
@@ -562,6 +638,21 @@ export default function TransactionBuilder({
         className={embedded ? undefined : styles.panelBody}
         style={{ display: "grid", gap: 16 }}
       >
+        {formErrors.length > 0 && (
+          <PersistentErrorPanel
+            issues={formErrors}
+            onDismiss={() => setFormErrors([])}
+          />
+        )}
+
+        {preSaveEInvoiceWarnings.length > 0 && (
+          <PersistentErrorPanel
+            severity="warning"
+            heading="Missing fields for GST e-Invoice (fix now to avoid rejection after saving)"
+            issues={preSaveEInvoiceWarnings}
+          />
+        )}
+
         <div className={styles.invoiceBuilderGrid}>
           {/* LEFT COLUMN: Metadata, Party, Line Items */}
           <div className={styles.invoiceMainCol}>

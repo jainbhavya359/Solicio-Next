@@ -6,7 +6,7 @@ import Link from "next/link";
 import axios from "axios";
 import { motion, AnimatePresence } from "framer-motion";
 import { useUser, SignOutButton, UserProfile } from "@clerk/nextjs";
-import { Toaster } from "react-hot-toast";
+import { toast, ToastBar, Toaster } from "react-hot-toast";
 import {
   AlertTriangle,
   Bell,
@@ -334,8 +334,43 @@ export default function Dashboard() {
             color: "var(--ink)",
             border: "1px solid var(--line)",
           },
+          error: {
+            // Keep error toasts visible until the user explicitly dismisses them.
+            duration: Infinity,
+          },
         }}
-      />
+      >
+        {(t) => (
+          <ToastBar toast={t}>
+            {({ icon, message }) => (
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                {icon}
+                <span>{message}</span>
+                {t.type === "error" && (
+                  <button
+                    type="button"
+                    onClick={() => toast.dismiss(t.id)}
+                    aria-label="Dismiss error"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      border: 0,
+                      background: "transparent",
+                      color: "var(--muted)",
+                      cursor: "pointer",
+                      padding: 2,
+                      marginLeft: 4,
+                    }}
+                  >
+                    <X size={14} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            )}
+          </ToastBar>
+        )}
+      </Toaster>
 
       {email && showOnboarding && (
         <OnboardingModal

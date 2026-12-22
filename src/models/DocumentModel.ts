@@ -179,7 +179,7 @@ const DocumentSchema = new Schema(
 
     total: Number,
 
-    /* ---------------- E-INVOICE READINESS (Phase 2/3 populates IRN) ---------------- */
+    /* ---------------- E-INVOICE METADATA (Sandbox Simulator / Live GSP) ---------------- */
     eInvoice: {
       requested: { type: Boolean, default: false },
       status: {
@@ -187,10 +187,18 @@ const DocumentSchema = new Schema(
         enum: ["NOT_APPLICABLE", "SKIPPED", "READY", "GENERATED", "CANCELLED", "FAILED"],
         default: "NOT_APPLICABLE",
       },
+      mode: {
+        type: String,
+        enum: ["SANDBOX_SIMULATED", "LIVE_GSP"],
+      },
       irn: String,
       ackNo: String,
       ackDt: Date,
+      signedInvoice: String,
       signedQrCode: String,
+      cancelledAt: Date,
+      cancelReason: String,
+      cancelRemarks: String,
       lastError: String,
     },
 

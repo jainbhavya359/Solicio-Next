@@ -17,6 +17,8 @@ import {
 } from "lucide-react";
 import AddProductModal from "./AddProductForm";
 import type { RecipeItem, RecipeProduct } from "./RecipeBuilder";
+import PersistentErrorPanel from "@/src/components/ui/PersistentErrorPanel";
+import { explainApiError, type ExplainedIssue } from "@/src/utils/errorExplainer";
 import { UNITS } from "../../utils/store";
 import styles from "@/src/features/dashboard/Dashboard.module.css";
 
@@ -107,6 +109,7 @@ export default function StockReport({
   const [itemToEdit, setItemToEdit] = useState<ProductRecord | null>(null);
   const [products, setProducts] = useState<ProductRecord[]>([]);
   const [localReload, setLocalReload] = useState(0);
+  const [actionErrors, setActionErrors] = useState<ExplainedIssue[]>([]);
 
   const summary = data?.summary;
   const breakdown: StockItem[] = data?.breakdown || [];
@@ -192,6 +195,7 @@ export default function StockReport({
 
       if (res.data.success) {
         toast.success("Product removed");
+        setActionErrors([]);
         setShowDeleteModal(false);
         setItemToDelete(null);
         setLocalReload((c) => c + 1);
@@ -201,7 +205,14 @@ export default function StockReport({
       const message = axios.isAxiosError(err)
         ? (err.response?.data as { error?: string } | undefined)?.error
         : undefined;
-      toast.error(message || "Failed to remove product");
+      setShowDeleteModal(false);
+      setActionErrors([
+        explainApiError({
+          message,
+          status: axios.isAxiosError(err) ? err.response?.status : undefined,
+          context: "removing product",
+        }),
+      ]);
     }
   };
 
@@ -235,6 +246,13 @@ export default function StockReport({
           Add product
         </button>
       </div>
+
+      {actionErrors.length > 0 && (
+        <PersistentErrorPanel
+          issues={actionErrors}
+          onDismiss={() => setActionErrors([])}
+        />
+      )}
 
       {summary && (
         embedded ? (
@@ -453,13 +471,21 @@ export default function StockReport({
               }
               setShowAddProduct(false);
               setItemToEdit(null);
+              setActionErrors([]);
               setLocalReload((c) => c + 1);
               reloadSetter?.(Date.now());
             } catch (err: unknown) {
               const message = axios.isAxiosError(err)
                 ? (err.response?.data as { error?: string } | undefined)?.error
                 : undefined;
-              toast.error(message || "Operation failed");
+              setShowAddProduct(false);
+              setActionErrors([
+                explainApiError({
+                  message,
+                  status: axios.isAxiosError(err) ? err.response?.status : undefined,
+                  context: "saving product",
+                }),
+              ]);
             }
           }}
         />

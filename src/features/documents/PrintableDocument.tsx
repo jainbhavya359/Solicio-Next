@@ -1,5 +1,6 @@
 import { Building2, FileCheck2, ShieldCheck } from "lucide-react";
 import { numberToIndianWords, resolveStateByCode } from "@/src/utils/gstCodes";
+import QrCodeImage from "./QrCodeImage";
 
 interface PrintableItem {
   name?: string;
@@ -101,9 +102,13 @@ export interface PrintableDocData {
   eInvoice?: {
     requested?: boolean;
     status?: string;
+    mode?: "SANDBOX_SIMULATED" | "LIVE_GSP";
     irn?: string;
     ackNo?: string;
     ackDt?: string | Date;
+    signedQrCode?: string;
+    cancelledAt?: string | Date;
+    cancelReason?: string;
   };
 }
 
@@ -252,23 +257,66 @@ export default function PrintableDocument({
         </div>
       </div>
 
-      {/* e-Invoice Status Strip (Phase 1 readiness / Phase 2+ IRN) */}
+      {/* e-Invoice IRN & QR Block (Phase 2 Sandbox / Live GSP) */}
       {type === "Invoice" && doc.eInvoice?.status && doc.eInvoice.status !== "NOT_APPLICABLE" && (
-        <div className="mb-4 px-3.5 py-2 rounded-lg border border-emerald-200 bg-emerald-50 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-          <div className="flex items-center gap-2 text-emerald-900 font-semibold">
-            <FileCheck2 className="w-4 h-4 text-emerald-700" />
-            <span>
-              {doc.eInvoice.status === "GENERATED" && doc.eInvoice.irn
-                ? `e-Invoice Registered · IRN: ${doc.eInvoice.irn}`
-                : doc.eInvoice.status === "READY"
-                  ? "Marked Ready for GST Portal e-Invoice (IRP submission pending GSP connection)"
-                  : "e-Invoice skipped for this B2B sale"}
-            </span>
+        <div
+          className={`mb-4 px-3.5 py-3 rounded-lg border flex flex-wrap items-center justify-between gap-4 text-[11px] ${
+            doc.eInvoice.status === "CANCELLED"
+              ? "border-rose-200 bg-rose-50"
+              : doc.eInvoice.mode === "SANDBOX_SIMULATED"
+                ? "border-amber-200 bg-amber-50/70"
+                : "border-emerald-200 bg-emerald-50"
+          }`}
+        >
+          <div className="space-y-1 flex-1 min-w-[220px]">
+            <div className="flex flex-wrap items-center gap-2 font-semibold text-slate-900">
+              <FileCheck2 className="w-4 h-4 text-emerald-700" />
+              <span>
+                {doc.eInvoice.status === "GENERATED"
+                  ? "e-Invoice IRN Generated"
+                  : doc.eInvoice.status === "CANCELLED"
+                    ? "e-Invoice IRN Cancelled"
+                    : doc.eInvoice.status === "READY"
+                      ? "Ready for GST Portal e-Invoice (not yet submitted)"
+                      : "e-Invoice skipped for this B2B sale"}
+              </span>
+              {doc.eInvoice.mode === "SANDBOX_SIMULATED" && (
+                <span className="px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider bg-amber-200/80 text-amber-950">
+                  Sandbox / Simulated — Not Govt Registered
+                </span>
+              )}
+            </div>
+
+            {doc.eInvoice.irn && (
+              <p className="font-mono text-[10px] text-slate-800 break-all">
+                <strong>IRN:</strong> {doc.eInvoice.irn}
+              </p>
+            )}
+            <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-[10px] text-slate-700 font-mono">
+              {doc.eInvoice.ackNo && (
+                <span>
+                  <strong>Ack No:</strong> {doc.eInvoice.ackNo}
+                </span>
+              )}
+              {doc.eInvoice.ackDt && (
+                <span>
+                  <strong>Ack Dt:</strong>{" "}
+                  {new Date(doc.eInvoice.ackDt).toLocaleString("en-IN")}
+                </span>
+              )}
+              {doc.eInvoice.status === "CANCELLED" && doc.eInvoice.cancelReason && (
+                <span className="text-rose-800">
+                  <strong>Reason:</strong> {doc.eInvoice.cancelReason}
+                </span>
+              )}
+            </div>
           </div>
-          {doc.eInvoice.ackNo && (
-            <span className="text-emerald-800 font-mono">
-              Ack: {doc.eInvoice.ackNo}
-            </span>
+
+          {doc.eInvoice.signedQrCode && (
+            <div className="text-center">
+              <QrCodeImage value={doc.eInvoice.signedQrCode} size={96} />
+              <p className="text-[9px] text-slate-500 mt-0.5">Scan IRN payload</p>
+            </div>
           )}
         </div>
       )}
