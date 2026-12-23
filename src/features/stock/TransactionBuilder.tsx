@@ -19,6 +19,7 @@ import {
   UserRound,
 } from "lucide-react";
 import AddProductModal from "./AddProductForm";
+import SellerBillUpload from "./SellerBillUpload";
 import type { RecipeItem, RecipeProduct } from "./RecipeBuilder";
 import DocumentModal from "../documents/DocumentModal";
 import PersistentErrorPanel from "@/src/components/ui/PersistentErrorPanel";
@@ -164,6 +165,7 @@ export default function TransactionBuilder({
   const [lines, setLines] = useState<DraftLine[]>([createEmptyLine()]);
   const [txDate, setTxDate] = useState(() => formatLocalDateYMD(new Date()));
   const [supplyType, setSupplyType] = useState<SupplyType>("B2C");
+  const [supplierInvoiceNo, setSupplierInvoiceNo] = useState("");
   const [placeOfSupply, setPlaceOfSupply] = useState("");
   const [reverseCharge, setReverseCharge] = useState<"N" | "Y">("N");
   const [otherCharges, setOtherCharges] = useState("");
@@ -444,21 +446,38 @@ export default function TransactionBuilder({
 
   const liveTotals = useMemo(
     () =>
-      computeInvoiceTotals({
-        lines: validLines,
-        companyState: company?.state,
-        companyStateCode: sellerStateCode || undefined,
-        companyGSTIN: company?.gstin,
-        partyState: partyStateCode ? resolveStateByCode(partyStateCode)?.name : undefined,
-        partyStateCode: partyStateCode || undefined,
-        partyGSTIN: partyGstin || undefined,
-        placeOfSupply: placeOfSupply || partyStateCode || sellerStateCode || undefined,
-        supplyType,
-        otherCharges: Number(otherCharges || 0),
-        applyRoundOff,
-        isGstRegistered: isSellerGstRegistered,
-      }),
+      isSale
+        ? computeInvoiceTotals({
+            lines: validLines,
+            companyState: company?.state,
+            companyStateCode: sellerStateCode || undefined,
+            companyGSTIN: company?.gstin,
+            partyState: partyStateCode ? resolveStateByCode(partyStateCode)?.name : undefined,
+            partyStateCode: partyStateCode || undefined,
+            partyGSTIN: partyGstin || undefined,
+            placeOfSupply: placeOfSupply || partyStateCode || sellerStateCode || undefined,
+            supplyType,
+            otherCharges: Number(otherCharges || 0),
+            applyRoundOff,
+            isGstRegistered: isSellerGstRegistered,
+          })
+        : computeInvoiceTotals({
+            // For Purchase bills, the SUPPLIER is the origin state and POS/buyer is the destination.
+            lines: validLines,
+            companyState: partyStateCode ? resolveStateByCode(partyStateCode)?.name : company?.state,
+            companyStateCode: (partyStateCode || sellerStateCode) || undefined,
+            companyGSTIN: partyGstin || company?.gstin,
+            partyState: company?.state,
+            partyStateCode: sellerStateCode || undefined,
+            partyGSTIN: company?.gstin,
+            placeOfSupply: placeOfSupply || sellerStateCode || partyStateCode || undefined,
+            supplyType,
+            otherCharges: Number(otherCharges || 0),
+            applyRoundOff,
+            isGstRegistered: isSellerGstRegistered,
+          }),
     [
+      isSale,
       validLines,
       company?.state,
       company?.gstin,
@@ -609,6 +628,7 @@ export default function TransactionBuilder({
           },
           meta: {
             supplyType,
+            supplierInvoiceNo: !isSale && supplierInvoiceNo.trim() ? supplierInvoiceNo.trim() : undefined,
             placeOfSupply: placeOfSupply || undefined,
             reverseCharge,
             otherCharges: Number(otherCharges || 0),
@@ -641,6 +661,7 @@ export default function TransactionBuilder({
         setPartyCity("");
         setPartyPincode("");
         setOtherCharges("");
+        setSupplierInvoiceNo("");
         setNotes("");
         setReverseCharge("N");
         reloadSetter?.(!reload);
@@ -718,6 +739,75 @@ export default function TransactionBuilder({
           />
         )}
 
+        {!isSale && email && (
+          <SellerBillUpload
+            email={email}
+            onParsed={({ parsed }) => {
+              // Populate header & supplier details
+              if (parsed.invoice.date) setTxDate(parsed.invoice.date);
+              if (parsed.invoice.supplierInvoiceNo) {
+                setSupplierInvoiceNo(parsed.invoice.supplierInvoiceNo);
+              }
+              setSupplyType(parsed.invoice.supplyType);
+              setPlaceOfSupply(parsed.invoice.placeOfSupply || "");
+              setReverseCharge(parsed.invoice.reverseCharge);
+
+              setPartyName(parsed.supplier.name);
+              setPartyCategory(parsed.supplier.gstin ? "Company" : "Individual");
+              setPartyGstin(parsed.supplier.gstin);
+              setPartyAddress(parsed.supplier.address);
+              setPartyCity(parsed.supplier.city);
+              setPartyStateCode(parsed.supplier.stateCode);
+              setPartyPincode(parsed.supplier.pincode);
+              setShowPartyDetails(true);
+              if (parsed.totals.otherCharges > 0) {
+                setOtherCharges(String(parsed.totals.otherCharges));
+              }
+
+              // Populate extracted multi-item rows
+              if (parsed.items.length > 0) {
+                setLines(
+                  parsed.items.map((item, idx) => {
+                    const matched = item.matchedProduct
+                      ? products.find(
+                          (p) =>
+                            p.name.toLowerCase() === item.matchedProduct!.name.toLowerCase() &&
+                            p.unit.toLowerCase() === item.matchedProduct!.unit.toLowerCase()
+                        ) ?? null
+                      : null;
+
+                    return {
+                      id: `scan-${Date.now()}-${idx}`,
+                      product: matched,
+                      search: matched?.name || item.extractedName,
+                      openPicker: false,
+                      hsnCode: item.hsnCode || matched?.hsnCode || "",
+                      uqc: item.uqc || matched?.uqc || "PCS",
+                      quantity: String(item.quantity || 1),
+                      rate: String(item.rate || 0),
+                      discount: String(item.discount || 0),
+                      gstRate: item.gstRate ?? matched?.gstRate ?? 0,
+                      cessRate: item.cessRate ?? matched?.cessRate ?? 0,
+                    };
+                  })
+                );
+              }
+
+              // Surface extraction warnings (unmatched products, GSTIN check, math diff, duplicate bill)
+              setFormErrors(
+                parsed.warnings.map((w) => ({
+                  code: w.code,
+                  field: w.field,
+                  title: w.title,
+                  explanation: w.explanation,
+                  suggestedFix: w.suggestedFix,
+                  severity: w.severity,
+                }))
+              );
+            }}
+          />
+        )}
+
         <div className={styles.invoiceBuilderGrid}>
           {/* LEFT COLUMN: Metadata, Party, Line Items */}
           <div className={styles.invoiceMainCol}>
@@ -770,6 +860,19 @@ export default function TransactionBuilder({
                     ))}
                   </select>
                 </label>
+
+                {!isSale && (
+                  <label className={styles.field}>
+                    <span className={styles.fieldLabel}>Supplier invoice no</span>
+                    <input
+                      type="text"
+                      value={supplierInvoiceNo}
+                      onChange={(e) => setSupplierInvoiceNo(e.target.value)}
+                      placeholder="e.g. ATD/26-27/0418"
+                      className={styles.input}
+                    />
+                  </label>
+                )}
               </div>
             </div>
 

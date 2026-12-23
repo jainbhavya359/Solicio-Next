@@ -141,6 +141,33 @@ export async function POST(req: NextRequest) {
       stateName: company?.state,
     });
     const partyGstin = (party?.taxId || party?.gstin || "").trim().toUpperCase() || undefined;
+    const supplierInvoiceNo =
+      typeof meta?.supplierInvoiceNo === "string" && meta.supplierInvoiceNo.trim()
+        ? meta.supplierInvoiceNo.trim()
+        : undefined;
+
+    if (partyGstin && supplierInvoiceNo) {
+      const existingSupplierBill = await Document.findOne(
+        {
+          email,
+          type: "Bill",
+          sourceVoucher: "Purchase",
+          "party.taxId": partyGstin,
+          supplierInvoiceNo,
+        },
+        { voucherNo: 1 }
+      ).lean();
+
+      if (existingSupplierBill) {
+        return NextResponse.json(
+          {
+            error: `Duplicate seller bill detected: invoice "${supplierInvoiceNo}" from ${partyGstin} is already recorded as ${existingSupplierBill.voucherNo}.`,
+            errorCode: "DUPLICATE_SUPPLIER_BILL",
+          },
+          { status: 409 }
+        );
+      }
+    }
     const partyStateCode = resolveStateCode({
       stateCode: party?.stateCode,
       gstin: partyGstin,
@@ -148,22 +175,23 @@ export async function POST(req: NextRequest) {
     });
     const posCode =
       resolveStateCode({
-        stateCode: meta?.placeOfSupply || partyStateCode || sellerStateCode,
+        stateCode: meta?.placeOfSupply || sellerStateCode || partyStateCode,
       }) || undefined;
-    const posName = posCode ? resolveStateByCode(posCode)?.name : party?.state;
+    const posName = posCode ? resolveStateByCode(posCode)?.name : company?.state;
 
     const supplyType: SupplyType =
       meta?.supplyType || (partyGstin ? "B2B" : "B2C");
     const isGstBill = company ? (company.gstRegistered ?? Boolean(company.gstin || normalizedLines.some((l) => l.gstRate > 0))) : true;
 
+    // For Purchase bills, the SUPPLIER is the origin state and the Place of Supply / buyer is the destination.
     const totals = computeInvoiceTotals({
       lines: normalizedLines,
-      companyState: company?.state,
-      companyStateCode: sellerStateCode || undefined,
-      companyGSTIN: company?.gstin,
-      partyState: party?.state,
-      partyStateCode: partyStateCode || undefined,
-      partyGSTIN: partyGstin,
+      companyState: party?.state || company?.state,
+      companyStateCode: (partyStateCode || sellerStateCode) || undefined,
+      companyGSTIN: partyGstin || company?.gstin,
+      partyState: company?.state,
+      partyStateCode: sellerStateCode || undefined,
+      partyGSTIN: company?.gstin,
       placeOfSupply: posCode,
       supplyType,
       otherCharges: Number(meta?.otherCharges || 0),
@@ -274,6 +302,7 @@ export async function POST(req: NextRequest) {
           type: "Bill",
           docType: meta?.docType || "INV",
           voucherNo,
+          ...(supplierInvoiceNo ? { supplierInvoiceNo } : {}),
           date: txDate,
           supplyType,
           reverseCharge: meta?.reverseCharge === "Y" ? "Y" : "N",

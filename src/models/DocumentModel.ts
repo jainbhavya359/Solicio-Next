@@ -63,6 +63,12 @@ const DocumentSchema = new Schema(
       index: true,
     },
 
+    // Original seller invoice number on Purchase Bills (used for duplicate prevention & GSTR-2B matching)
+    supplierInvoiceNo: {
+      type: String,
+      default: undefined,
+    },
+
     date: { type: Date, required: true },
     supplyType: {
       type: String,
@@ -244,6 +250,10 @@ const DocumentSchema = new Schema(
 );
 
 DocumentSchema.index({ email: 1, voucherNo: 1 });
+DocumentSchema.index(
+  { email: 1, "party.taxId": 1, supplierInvoiceNo: 1 },
+  { sparse: true }
+);
 
 if (process.env.NODE_ENV !== "production" && models.Document) {
   delete models.Document;
