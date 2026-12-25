@@ -1,15 +1,17 @@
+import type { Metadata } from "next";
 import Licenses from "@/src/features/loan_licenses/Licenses";
-import Header from "@/src/components/layout/Header";
-import Footer from "@/src/components/layout/Footer";
+import { MarketingShell } from "@/src/components/home/HomeChrome";
+
+export const metadata: Metadata = {
+  title: "Licenses & Compliance | Solicio",
+  description:
+    "Record business licenses, track Active, Expiring, and Expired status, and review official Indian registration portals.",
+};
 
 export default function LicensesPage() {
-    return (
-        <div className="bg-slate-50 min-h-screen flex flex-col">
-            <Header />
-            <main className="flex-grow pt-20">
-                <Licenses />
-            </main>
-            <Footer />
-        </div>
-    );
+  return (
+    <MarketingShell page="licenses">
+      <Licenses />
+    </MarketingShell>
+  );
 }

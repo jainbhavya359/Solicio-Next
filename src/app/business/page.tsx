@@ -1,15 +1,17 @@
+import type { Metadata } from "next";
 import Business from "@/src/components/Business";
-import Header from "@/src/components/layout/Header";
-import Footer from "@/src/components/layout/Footer";
+import { MarketingShell } from "@/src/components/home/HomeChrome";
+
+export const metadata: Metadata = {
+    title: "Business Knowledge | Solicio",
+    description:
+        "Practical guides to double-entry books, GST billing, GSTR-1 & GSTR-2B reconciliation, FIFO inventory costing, cash flow, and compliance.",
+};
 
 export default function BusinessPage() {
     return (
-        <div className="bg-slate-50 min-h-screen flex flex-col">
-            <Header />
-            <main className="flex-grow pt-20">
-                <Business />
-            </main>
-            <Footer />
-        </div>
+        <MarketingShell page="business">
+            <Business />
+        </MarketingShell>
     );
 }

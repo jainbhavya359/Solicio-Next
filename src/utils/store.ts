@@ -75,15 +75,6 @@ export const Service_data = [
     },
 
     {
-        img: "/marketing_.png",
-        title: "Growth & Marketing",
-        to: "/marketing",
-        description:
-            "Explore ways to reach customers, improve local visibility, and grow online.",
-        accent: "from-fuchsia-500 to-purple-500",
-        tag: "Growth"
-    },
-    {
         img: "/business-network_.png",
         title: "Local Business Network",
         description: "Discover nearby suppliers and business partners.",

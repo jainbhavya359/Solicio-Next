@@ -1,29 +1,29 @@
+import type { Metadata } from "next";
+import Contact, { type FaqItem } from "@/src/components/Contact";
 
-import Contact from "@/src/components/Contact";
-
-export const metadata = {
-  title: "Contact Us | Solicio",
-  description: "Get in touch with us for questions, feedback, or business ideas.",
+export const metadata: Metadata = {
+  title: "Contact & FAQs | Solicio",
+  description:
+    "Get in touch with Solicio for questions, feedback, or suggestions, and browse frequently asked questions about books, GST, and inventory.",
 };
 
 export default async function ContactPage() {
-  let faqs = [];
+  let faqs: FaqItem[] = [];
+  const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL;
 
-  try {
-    const res = await fetch(
-      `${process.env.NEXT_PUBLIC_BACKEND_URL}/api/questions`,
-    );
-
-    if (res.ok) {
-      faqs = await res.json();
+  if (backendUrl) {
+    try {
+      const res = await fetch(`${backendUrl.replace(/\/$/, "")}/api/questions`);
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) {
+          faqs = data;
+        }
+      }
+    } catch {
+      // Fallback FAQs are displayed inside Contact when the external FAQ API is unavailable.
     }
-  } catch (error) {
-    console.error("Failed to load FAQs");
   }
 
-  return (
-    <div className="relative bg-gradient-to-br from-slate-950 via-slate-900 to-black text-white py-28 overflow-hidden">
-        <Contact faqs={faqs} />
-    </div>
-  );
+  return <Contact faqs={faqs} />;
 }

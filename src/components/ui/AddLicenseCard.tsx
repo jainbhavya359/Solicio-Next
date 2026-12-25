@@ -1,136 +1,268 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import axios from "axios";
-import toast from "react-hot-toast";
-import { ChevronRight, Zap, Target, ScrollText, Calendar, Building } from "lucide-react";
+import { AlertCircle, CheckCircle2, Loader2, Plus, ShieldCheck } from "lucide-react";
+import styles from "@/src/features/loan_licenses/Licenses.module.css";
 
-export function AddLicenseCard({ email }: any) {
-  const [form, setForm] = useState({
-    licenseName: "",
-    licenseCategory: "Business",
-    issuingAuthority: "",
-    issueDate: "",
-    expiryDate: "",
-  });
+const CATEGORIES = ["Tax", "Business", "Labor", "Environmental", "Financial", "Other"] as const;
+const FREQUENCIES = [
+  { value: "yearly", label: "Yearly" },
+  { value: "monthly", label: "Monthly" },
+  { value: "one-time", label: "One-time" },
+] as const;
 
-  const submit = async () => {
-    try {
-      if (!form.licenseName || !form.issuingAuthority) {
-        toast.error("Structural integrity failure: Missing required fields");
-        return;
-      }
+type AddLicenseCardProps = {
+  email: string;
+  onCreated?: () => void | Promise<void>;
+};
 
-      await axios.post("/api/licenses", {
-        email,
-        ...form,
-      });
+const INITIAL_FORM = {
+  licenseName: "",
+  licenseCategory: "Business",
+  issuingAuthority: "",
+  licenseNumber: "",
+  issueDate: "",
+  expiryDate: "",
+  renewalRequired: true,
+  renewalFrequency: "yearly",
+  remarks: "",
+};
 
-      toast.success("Credential synchronization successful");
-      setForm({
-        licenseName: "",
-        licenseCategory: "Business",
-        issuingAuthority: "",
-        issueDate: "",
-        expiryDate: "",
-      });
-    } catch {
-      toast.error("Failed to synchronize credential entry");
+export function AddLicenseCard({ email, onCreated }: AddLicenseCardProps) {
+  const [form, setForm] = useState(INITIAL_FORM);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+
+  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setError(null);
+    setSuccess(null);
+
+    const licenseName = form.licenseName.trim();
+    const issuingAuthority = form.issuingAuthority.trim();
+
+    if (!licenseName || !issuingAuthority) {
+      setError("Please enter both the license name and issuing authority.");
+      return;
     }
-  };
 
-  const labelClass = "text-[10px] font-bold text-slate-400 uppercase tracking-[0.3em] px-1";
-  const inputClass = "w-full mt-2 px-5 py-4 rounded-2xl border border-slate-200 bg-white text-slate-900 font-semibold placeholder:text-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all duration-300 shadow-sm";
+    if (!form.issueDate || !form.expiryDate) {
+      setError("Please select both the issue date and expiry date.");
+      return;
+    }
+
+    if (new Date(form.expiryDate).getTime() < new Date(form.issueDate).getTime()) {
+      setError("Expiry date cannot be earlier than the issue date.");
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await axios.post("/api/licenses", {
+        email: email || undefined,
+        licenseName,
+        licenseCategory: form.licenseCategory,
+        issuingAuthority,
+        licenseNumber: form.licenseNumber.trim() || undefined,
+        issueDate: form.issueDate,
+        expiryDate: form.expiryDate,
+        renewalRequired: form.renewalRequired,
+        renewalFrequency: form.renewalFrequency,
+        remarks: form.remarks.trim() || undefined,
+      });
+
+      setForm(INITIAL_FORM);
+      setSuccess(`Saved "${licenseName}" to your license records.`);
+      await onCreated?.();
+    } catch (err) {
+      if (axios.isAxiosError<{ error?: string }>(err)) {
+        setError(err.response?.data?.error || "Could not save the license. Please try again.");
+      } else {
+        setError("Could not save the license. Please try again.");
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   return (
-    <div className="space-y-10 text-left">
-      <div className="flex items-center gap-4">
-        <div className="p-3 rounded-2xl bg-slate-900 text-white shadow-lg">
-          <Zap className="w-5 h-5" />
-        </div>
+    <form className={styles.formCard} onSubmit={handleSubmit} noValidate>
+      <div className={styles.formHeader}>
+        <span className={styles.iconTile} aria-hidden="true">
+          <ShieldCheck size={20} />
+        </span>
         <div>
-          <h3 className="text-2xl font-extrabold text-slate-900 tracking-tightest">
-            Add New <span className="text-emerald-600">Credential</span>
-          </h3>
-          <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Initialize Operational License</p>
+          <h3>Add a license record</h3>
+          <p>Required fields are validated before saving to your business account.</p>
         </div>
       </div>
 
-      <div className="space-y-8">
-        <div className="space-y-6">
-          <div className="group">
-            <label className={labelClass}>License Identifier</label>
-            <div className="relative">
-              <ScrollText className="absolute left-5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-300 group-focus-within:text-emerald-500 transition-colors" />
-              <input
-                placeholder="e.g. GST Registration Matrix"
-                value={form.licenseName}
-                onChange={(e) =>
-                  setForm({ ...form, licenseName: e.target.value })
-                }
-                className={`${inputClass} pl-12`}
-              />
-            </div>
+      {error && (
+        <div className={`${styles.alertBox} ${styles.alertError}`} role="alert">
+          <AlertCircle size={17} aria-hidden="true" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {success && (
+        <div className={`${styles.alertBox} ${styles.alertSuccess}`} role="status">
+          <CheckCircle2 size={17} aria-hidden="true" />
+          <span>{success}</span>
+        </div>
+      )}
+
+      <div className={styles.formGrid}>
+        <div className={styles.field}>
+          <label htmlFor="license-name" className={styles.label}>
+            License name
+          </label>
+          <input
+            id="license-name"
+            className={styles.input}
+            placeholder="e.g. GST Registration, FSSAI, Trade License"
+            value={form.licenseName}
+            onChange={(e) => setForm({ ...form, licenseName: e.target.value })}
+            required
+          />
+        </div>
+
+        <div className={styles.twoCol}>
+          <div className={styles.field}>
+            <label htmlFor="license-category" className={styles.label}>
+              Category
+            </label>
+            <select
+              id="license-category"
+              className={styles.select}
+              value={form.licenseCategory}
+              onChange={(e) => setForm({ ...form, licenseCategory: e.target.value })}
+            >
+              {CATEGORIES.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
           </div>
 
-          <div className="group">
-            <label className={labelClass}>Issuing Authority</label>
-            <div className="relative">
-              <Building className="absolute left-5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-300 group-focus-within:text-emerald-500 transition-colors" />
-              <input
-                placeholder="e.g. Federal Governance Board"
-                value={form.issuingAuthority}
-                onChange={(e) =>
-                  setForm({
-                    ...form,
-                    issuingAuthority: e.target.value,
-                  })
-                }
-                className={`${inputClass} pl-12`}
-              />
-            </div>
+          <div className={styles.field}>
+            <label htmlFor="license-number" className={styles.label}>
+              License number <span className={styles.optional}>(optional)</span>
+            </label>
+            <input
+              id="license-number"
+              className={styles.input}
+              placeholder="e.g. UDYAM-UP-01-0001234"
+              value={form.licenseNumber}
+              onChange={(e) => setForm({ ...form, licenseNumber: e.target.value })}
+            />
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-6">
-          <div className="group">
-            <label className={labelClass}>Activation Date</label>
-            <div className="relative">
-              <Calendar className="absolute left-5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-300 group-focus-within:text-emerald-500 transition-colors" />
-              <input
-                type="date"
-                value={form.issueDate}
-                onChange={(e) =>
-                  setForm({ ...form, issueDate: e.target.value })
-                }
-                className={`${inputClass} pl-12`}
-              />
-            </div>
+        <div className={styles.field}>
+          <label htmlFor="issuing-authority" className={styles.label}>
+            Issuing authority
+          </label>
+          <input
+            id="issuing-authority"
+            className={styles.input}
+            placeholder="e.g. Ministry of MSME, CBIC, Municipal Corporation"
+            value={form.issuingAuthority}
+            onChange={(e) => setForm({ ...form, issuingAuthority: e.target.value })}
+            required
+          />
+        </div>
+
+        <div className={styles.twoCol}>
+          <div className={styles.field}>
+            <label htmlFor="issue-date" className={styles.label}>
+              Issue date
+            </label>
+            <input
+              id="issue-date"
+              type="date"
+              className={styles.input}
+              value={form.issueDate}
+              onChange={(e) => setForm({ ...form, issueDate: e.target.value })}
+              required
+            />
           </div>
 
-          <div className="group">
-            <label className={labelClass}>Expiration Horizon</label>
-            <div className="relative">
-              <Target className="absolute left-5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-300 group-focus-within:text-emerald-500 transition-colors" />
-              <input
-                type="date"
-                value={form.expiryDate}
-                onChange={(e) =>
-                  setForm({ ...form, expiryDate: e.target.value })
-                }
-                className={`${inputClass} pl-12`}
-              />
-            </div>
+          <div className={styles.field}>
+            <label htmlFor="expiry-date" className={styles.label}>
+              Expiry date
+            </label>
+            <input
+              id="expiry-date"
+              type="date"
+              className={styles.input}
+              value={form.expiryDate}
+              onChange={(e) => setForm({ ...form, expiryDate: e.target.value })}
+              required
+            />
           </div>
         </div>
 
-        <button
-          onClick={submit}
-          className="w-full py-5 rounded-2xl font-black text-xs uppercase tracking-[0.2em] text-white bg-emerald-600 hover:bg-emerald-500 shadow-xl shadow-emerald-900/20 transition-all duration-300 hover:scale-[1.01] active:scale-[0.99] flex items-center justify-center gap-3 mt-4"
-        >
-          Synchronize Credential <ChevronRight className="w-4 h-4" />
-        </button>
+        <div className={styles.twoCol}>
+          <div className={styles.field}>
+            <label htmlFor="renewal-frequency" className={styles.label}>
+              Renewal frequency
+            </label>
+            <select
+              id="renewal-frequency"
+              className={styles.select}
+              value={form.renewalFrequency}
+              onChange={(e) => setForm({ ...form, renewalFrequency: e.target.value })}
+            >
+              {FREQUENCIES.map(({ value, label }) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className={styles.field} style={{ alignContent: "end", paddingBottom: 10 }}>
+            <label className={styles.checkboxRow}>
+              <input
+                type="checkbox"
+                checked={form.renewalRequired}
+                onChange={(e) => setForm({ ...form, renewalRequired: e.target.checked })}
+              />
+              Renewal required
+            </label>
+          </div>
+        </div>
+
+        <div className={styles.field}>
+          <label htmlFor="license-remarks" className={styles.label}>
+            Notes <span className={styles.optional}>(optional)</span>
+          </label>
+          <textarea
+            id="license-remarks"
+            className={styles.textarea}
+            placeholder="Renewal portal notes, contact office, or conditions..."
+            value={form.remarks}
+            onChange={(e) => setForm({ ...form, remarks: e.target.value })}
+          />
+        </div>
       </div>
-    </div>
+
+      <button type="submit" className={styles.submitButton} disabled={submitting}>
+        {submitting ? (
+          <>
+            <Loader2 size={17} className={styles.spin} aria-hidden="true" />
+            Saving license…
+          </>
+        ) : (
+          <>
+            <Plus size={17} aria-hidden="true" />
+            Save license record
+          </>
+        )}
+      </button>
+    </form>
   );
 }

@@ -2,7 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import {
   ArrowDown, ArrowUpRight, BookOpen, ChartNoAxesColumn, CreditCard,
-  LayoutGrid, Megaphone, Package, ShieldCheck, Users,
+  LayoutGrid, Package, ShieldCheck, Users,
   type LucideIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -26,7 +26,6 @@ const icons: Record<string, LucideIcon> = {
   "/loan": CreditCard,
   "/business": BookOpen,
   "/licenses": ShieldCheck,
-  "/marketing": Megaphone,
 };
 
 const shortcuts = [

@@ -39,6 +39,27 @@ const loanNavigation = [
   { href: "/dashboard", label: "Dashboard" },
 ];
 
+const businessNavigation = [
+  { href: "/features", label: "Features" },
+  { href: "#knowledge-guides", label: "Guides" },
+  { href: "#official-resources", label: "Official portals" },
+  { href: "/dashboard", label: "Dashboard" },
+];
+
+const licensesNavigation = [
+  { href: "/features", label: "Features" },
+  { href: "#add-license", label: "Add license" },
+  { href: "#your-records", label: "Your records" },
+  { href: "/dashboard", label: "Dashboard" },
+];
+
+const contactNavigation = [
+  { href: "/features", label: "Features" },
+  { href: "#contact-form", label: "Send a message" },
+  { href: "#faqs", label: "FAQs" },
+  { href: "/dashboard", label: "Dashboard" },
+];
+
 // Apply a saved choice before the page is painted on a direct visit.
 const restoreTheme = `
   try {
@@ -55,6 +76,9 @@ const pages = {
   insights: { id: "solicio-insights", main: "insights-main", links: insightsNavigation, features: "/features" },
   inventory: { id: "solicio-inventory", main: "inventory-main", links: inventoryNavigation, features: "/features" },
   loan: { id: "solicio-loan", main: "loan-main", links: loanNavigation, features: "/features" },
+  business: { id: "solicio-business", main: "business-main", links: businessNavigation, features: "/features" },
+  licenses: { id: "solicio-licenses", main: "licenses-main", links: licensesNavigation, features: "/features" },
+  contact: { id: "solicio-contact", main: "contact-main", links: contactNavigation, features: "/features" },
 };
 
 type MarketingPage = keyof typeof pages;
