@@ -2,7 +2,21 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowUpRight, Keyboard, Pencil, RotateCcw, Search, X } from "lucide-react";
-import { choices, chord, conflict, defaults, matchCommand, readBindings, shortcuts, typing, type Bindings, type Command } from "./shortcuts";
+import {
+  choices,
+  chord,
+  conflict,
+  defaults,
+  matchCommand,
+  readBindings,
+  shortcutGroups,
+  shortcuts,
+  typing,
+  voucherFormCommands,
+  type Bindings,
+  type Command,
+  type ShortcutGroup,
+} from "./shortcuts";
 import styles from "./KeyboardShortcuts.module.css";
 
 const changed = "solicio:shortcuts";
@@ -30,7 +44,9 @@ export function useDashboardShortcuts(userId: string | undefined, run: (id: Comm
     if (!userId || open) return;
     function listener(e: KeyboardEvent) {
       const command = matchCommand(e, bindings);
-      if (!command || typing(e.target) || document.querySelector('dialog[open], [aria-modal="true"], [role="alertdialog"], [role="dialog"]')) return;
+      if (!command || document.querySelector('dialog[open], [aria-modal="true"], [role="alertdialog"], [role="dialog"]')) return;
+      const inVoucherForm = e.target instanceof Element && !!e.target.closest('#dashboard-main form[data-voucher-form="true"]');
+      if (typing(e.target) && !(voucherFormCommands.has(command) && inVoucherForm)) return;
       e.preventDefault();
       if (command === "help") setOpen(true);
       else run(command);
@@ -68,14 +84,19 @@ function ShortcutDialog({ bindings, save, close, launch }: {
   const [original] = useState(bindings);
   const [draft, setDraft] = useState(bindings);
   const [search, setSearch] = useState("");
+  const [group, setGroup] = useState<"All" | ShortcutGroup>("All");
   const [editing, setEditing] = useState<Command>();
   const [warning, setWarning] = useState("");
   const [failed, setFailed] = useState(false);
   const stale = original !== bindings;
   const dirty = shortcuts.some(s => original[s.id] !== draft[s.id]);
   const query = search.toLowerCase().replace(/\s/g, "");
-  const results = shortcuts.filter(s => [s.label, s.group, draft[s.id], s.id].some(v =>
-    v.toLowerCase().replace(/\s/g, "").includes(query)) || s.id === editing);
+  const results = shortcuts.filter(s => {
+    if (s.id === editing) return true;
+    if (group !== "All" && s.group !== group) return false;
+    return [s.label, s.group, draft[s.id], s.id].some(v =>
+      v.toLowerCase().replace(/\s/g, "").includes(query));
+  });
   useEffect(() => {
     const el = dialog.current!;
     el.showModal();
@@ -103,7 +124,8 @@ function ShortcutDialog({ bindings, save, close, launch }: {
     onKeyDown={e => {
       if (!editing || e.key === "Tab" || e.key === "Escape" || e.nativeEvent.isComposing ||
         e.target instanceof HTMLSelectElement || e.target instanceof HTMLInputElement) return;
-      if (e.key === "Enter" || e.key === " ") return;
+      if (e.key === "Enter" && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) return;
+      if (e.key === " ") return;
       e.preventDefault();
       if (e.repeat || e.getModifierState("AltGraph")) return;
       const key = chord(e.nativeEvent);
@@ -115,11 +137,24 @@ function ShortcutDialog({ bindings, save, close, launch }: {
           <h2 id="shortcuts-heading">Keyboard shortcuts</h2>
           <button aria-label="Close shortcuts" type="button" onClick={cancel}><X size={18} /></button>
         </div>
-        <p>Run an action or edit its keys. Shortcuts pause while typing and in dialogs.</p>
+        <p>Tally-inspired workflow keys ({shortcuts.length} total). Click any action to run it or press the pencil to rebind.</p>
         <label className={styles.search}><Search size={17} aria-hidden />
           <input value={search} onChange={e => { setSearch(e.target.value); edit(); }}
-            aria-label="Search shortcuts" placeholder="Find an action or key…" />
+            aria-label="Search shortcuts" placeholder="Find an action or key (e.g. F8, GSTR-2B, export)…" />
         </label>
+        <div className={styles.groups} role="group" aria-label="Filter shortcut group">
+          {(["All", ...shortcutGroups] as const).map(item => (
+            <button
+              key={item}
+              type="button"
+              aria-pressed={group === item}
+              className={group === item ? styles.groupActive : undefined}
+              onClick={() => { setGroup(item); edit(); }}
+            >
+              {item}
+            </button>
+          ))}
+        </div>
       </header>
       <div className={styles.list}>
         {!results.length && <p role="status">No matching shortcuts.</p>}
@@ -155,10 +190,10 @@ function ShortcutDialog({ bindings, save, close, launch }: {
         <p role="status" className={failed || stale ? styles.error : undefined}>
           {stale ? "Shortcuts changed in another tab. Close and reopen to load them." :
            failed ? "Unable to save. Check your browser’s storage settings." :
-           dirty ? "Unsaved changes · Save to activate your new keys." : "Saved for this account in this browser."}
+           dirty ? "Unsaved changes · Save to activate your new keys." : "Saved for this account in this browser. Voucher form keys (Ctrl+Enter, Alt+A, Alt+X) work while editing."}
         </p>
         <div className={styles.line}>
-          <button type="button" onClick={() => { setDraft(defaults); edit(); setSearch(""); }}><RotateCcw size={15} /> Reset all</button>
+          <button type="button" onClick={() => { setDraft(defaults); edit(); setSearch(""); setGroup("All"); }}><RotateCcw size={15} /> Reset all</button>
           <button type="button" className={styles.save} disabled={!dirty || stale || !!editing}
             onClick={() => setFailed(!save(draft))}>Save changes</button>
         </div>

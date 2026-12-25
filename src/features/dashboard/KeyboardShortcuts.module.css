@@ -56,6 +56,10 @@
 .search { border: 1px solid var(--line); border-radius: 12px; background: var(--paper); padding: 9px 12px; margin-top: 14px; }
 .search input { font: inherit; width: 100%; min-width: 0; font-size: .94rem; color: var(--ink); background: transparent; outline: none; }
 .search:focus-within, .dialog :is(button,select):focus-visible, .trigger:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.groups { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.dialog .groups button { min-height: 30px; padding: 4px 10px; border-radius: 999px; font-size: .78rem; color: var(--muted); }
+.dialog .groups button:hover { color: var(--ink); background: var(--wash); }
+.dialog .groups button.groupActive { background: var(--brand); border-color: var(--brand); color: var(--brand-on); }
 .list { overflow-y: auto; overscroll-behavior: contain; padding: 0 22px 16px; }
 .list > p { margin-top: 18px; }
 .item { padding-block: 8px; font-size: .92rem; border-bottom: 1px solid var(--line); }

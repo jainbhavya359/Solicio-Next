@@ -27,9 +27,35 @@ describe("Dashboard keyboard shortcuts", () => {
     expect(matchCommand(key("Digit8", { altKey: true }), defaults)).toBe("alerts");
   });
 
+  it("routes Tally-style voucher, report, period preset, export, and config keys", () => {
+    expect(matchCommand(key("F2", { altKey: true }), defaults)).toBe("period");
+    expect(matchCommand(key("F3", { altKey: true }), defaults)).toBe("companyProfile");
+    expect(matchCommand(key("KeyA", { altKey: true }), defaults)).toBe("addItem");
+    expect(matchCommand(key("Enter", { ctrlKey: true }), defaults)).toBe("saveVoucher");
+    expect(matchCommand(key("KeyX", { altKey: true }), defaults)).toBe("closeVoucher");
+    expect(matchCommand(key("KeyL", { altKey: true }), defaults)).toBe("profitLoss");
+    expect(matchCommand(key("KeyW", { altKey: true }), defaults)).toBe("cashFlow");
+    expect(matchCommand(key("KeyK", { altKey: true }), defaults)).toBe("stockValuation");
+    expect(matchCommand(key("KeyO", { altKey: true }), defaults)).toBe("lowStock");
+    expect(matchCommand(key("KeyH", { altKey: true }), defaults)).toBe("stockHistory");
+    expect(matchCommand(key("KeyU", { altKey: true }), defaults)).toBe("activeLoans");
+    expect(matchCommand(key("KeyY", { altKey: true }), defaults)).toBe("licensesReport");
+    expect(matchCommand(key("Digit1", { ctrlKey: true, shiftKey: true }), defaults)).toBe("presetMonth");
+    expect(matchCommand(key("Digit2", { ctrlKey: true, shiftKey: true }), defaults)).toBe("presetLastMonth");
+    expect(matchCommand(key("Digit3", { ctrlKey: true, shiftKey: true }), defaults)).toBe("presetQuarter");
+    expect(matchCommand(key("Digit4", { ctrlKey: true, shiftKey: true }), defaults)).toBe("presetFy");
+    expect(matchCommand(key("KeyE", { altKey: true, shiftKey: true }), defaults)).toBe("exportCsv");
+    expect(matchCommand(key("KeyG", { altKey: true, shiftKey: true }), defaults)).toBe("exportGstr1");
+    expect(matchCommand(key("KeyR", { altKey: true, shiftKey: true }), defaults)).toBe("refresh");
+    expect(matchCommand(key("KeyP", { altKey: true, shiftKey: true }), defaults)).toBe("printSettings");
+    expect(matchCommand(key("KeyM", { altKey: true }), defaults)).toBe("toggleSidebar");
+    expect(matchCommand(key("KeyT", { altKey: true, shiftKey: true }), defaults)).toBe("toggleTheme");
+  });
+
   it("uses physical codes and exact modifiers even with Caps Lock or Option", () => {
     expect(chord(key("KeyG", { key: "©", altKey: true }))).toBe("Alt+G");
     expect(chord(key("Digit5", { key: "%", ctrlKey: true, shiftKey: true }))).toBe("Ctrl+Shift+5");
+    expect(chord(key("Enter", { key: "Enter", ctrlKey: true }))).toBe("Ctrl+Enter");
     expect(chord(key("ShiftLeft", { key: "Shift", shiftKey: true }))).toBe("");
     expect(matchCommand(key("F8", { shiftKey: true }), defaults)).toBeUndefined();
   });

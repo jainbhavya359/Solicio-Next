@@ -719,6 +719,7 @@ export default function TransactionBuilder({
 
       <form
         onSubmit={handleSubmit}
+        data-voucher-form="true"
         data-has-draft={lines.some(line => !!line.product) || !!partyName}
         aria-busy={submitting}
         className={embedded ? undefined : styles.panelBody}
@@ -1059,6 +1060,7 @@ export default function TransactionBuilder({
                   </button>
                   <button
                     type="button"
+                    data-shortcut="addItem"
                     onClick={addLine}
                     className={styles.primaryButton}
                     style={{ minHeight: 32, padding: "4px 12px", fontSize: "0.8rem" }}
@@ -1444,6 +1446,7 @@ export default function TransactionBuilder({
 
             <button
               type="submit"
+              data-shortcut="saveVoucher"
               data-insight-primary={embedded || undefined}
               disabled={submitting || validLines.length === 0 || stockIssues.size > 0}
               className={styles.primaryButton}

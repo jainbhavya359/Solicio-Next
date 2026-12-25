@@ -39,7 +39,7 @@ export function ThemeToggle() {
   }
 
   return (
-    <button type="button" ref={trigger} className={styles.iconButton} onClick={toggleTheme}>
+    <button type="button" ref={trigger} data-theme-toggle className={styles.iconButton} onClick={toggleTheme}>
       <span className={styles.lightIcon}>
         <Moon size={18} aria-hidden="true" />
         <span className={styles.visuallyHidden}>Switch to dark mode</span>

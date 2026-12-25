@@ -463,6 +463,7 @@ export default function BooksWorkspace({ email }: { email: string }) {
             <span>From</span>
             <input
               type="date"
+              data-shortcut="period"
               value={fromDate}
               onChange={(e) => setFromDate(e.target.value)}
               className={styles.filterInput}
@@ -477,7 +478,7 @@ export default function BooksWorkspace({ email }: { email: string }) {
               className={styles.filterInput}
             />
           </label>
-          <button type="button" onClick={() => loadBooks()} disabled={loading} className={styles.quietButton}>
+          <button type="button" data-shortcut="refresh" onClick={() => loadBooks()} disabled={loading} className={styles.quietButton}>
             <RefreshCw size={15} aria-hidden="true" />
             Refresh
           </button>
@@ -514,10 +515,10 @@ export default function BooksWorkspace({ email }: { email: string }) {
         </div>
 
         <div className={styles.buttonRow}>
-          <button type="button" onClick={() => applyPreset("thisMonth")} className={styles.quietButton} style={{ minHeight: 34, padding: "4px 10px", fontSize: "0.78rem" }}>This month</button>
-          <button type="button" onClick={() => applyPreset("lastMonth")} className={styles.quietButton} style={{ minHeight: 34, padding: "4px 10px", fontSize: "0.78rem" }}>Last month</button>
-          <button type="button" onClick={() => applyPreset("quarter")} className={styles.quietButton} style={{ minHeight: 34, padding: "4px 10px", fontSize: "0.78rem" }}>Quarter</button>
-          <button type="button" onClick={() => applyPreset("fy")} className={styles.quietButton} style={{ minHeight: 34, padding: "4px 10px", fontSize: "0.78rem" }}>FY to date</button>
+          <button type="button" data-shortcut="presetMonth" onClick={() => applyPreset("thisMonth")} className={styles.quietButton} style={{ minHeight: 34, padding: "4px 10px", fontSize: "0.78rem" }}>This month</button>
+          <button type="button" data-shortcut="presetLastMonth" onClick={() => applyPreset("lastMonth")} className={styles.quietButton} style={{ minHeight: 34, padding: "4px 10px", fontSize: "0.78rem" }}>Last month</button>
+          <button type="button" data-shortcut="presetQuarter" onClick={() => applyPreset("quarter")} className={styles.quietButton} style={{ minHeight: 34, padding: "4px 10px", fontSize: "0.78rem" }}>Quarter</button>
+          <button type="button" data-shortcut="presetFy" onClick={() => applyPreset("fy")} className={styles.quietButton} style={{ minHeight: 34, padding: "4px 10px", fontSize: "0.78rem" }}>FY to date</button>
         </div>
       </div>
 
@@ -580,12 +581,12 @@ export default function BooksWorkspace({ email }: { email: string }) {
 
               <div className={styles.buttonRow}>
                 {tab === "sales" && (
-                  <button type="button" onClick={handleExportGstr1Json} className={styles.quietButton}>
+                  <button type="button" data-shortcut="exportGstr1" onClick={handleExportGstr1Json} className={styles.quietButton}>
                     <FileJson size={15} aria-hidden="true" />
                     Export GSTR-1 JSON
                   </button>
                 )}
-                <button type="button" onClick={handleExportCsv} className={styles.primaryButton}>
+                <button type="button" data-shortcut="exportCsv" onClick={handleExportCsv} className={styles.primaryButton}>
                   <Download size={15} aria-hidden="true" />
                   Export CSV
                 </button>
@@ -906,7 +907,7 @@ export default function BooksWorkspace({ email }: { email: string }) {
           {tab === "gst" && (
             <div className={styles.sectionStack}>
               <div style={{ display: "flex", justifyContent: "flex-end" }}>
-                <button type="button" onClick={handleExportCsv} className={styles.primaryButton}>
+                <button type="button" data-shortcut="exportCsv" onClick={handleExportCsv} className={styles.primaryButton}>
                   <Download size={15} aria-hidden="true" />
                   Export HSN CSV
                 </button>

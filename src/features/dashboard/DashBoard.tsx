@@ -428,15 +428,78 @@ export default function Dashboard({
   };
 
   const keyboard = useDashboardShortcuts(user?.id, command => {
+    // Immediate UI toggles don't navigate or discard form drafts.
+    if (command === "toggleSidebar") {
+      setSidebarOpen(prev => !prev);
+      return;
+    }
+    if (command === "toggleTheme") {
+      document.querySelector<HTMLButtonElement>('#solicio-dashboard [data-theme-toggle]')?.click();
+      return;
+    }
+
     const inVoucher = activeSection === "inventory" && (newPurchase || newSale);
+
+    // Stay inside the open voucher for Tally Accept / Add item commands.
+    if (command === "addItem" || command === "saveVoucher") {
+      if (!inVoucher) {
+        toast("Open a sales invoice (F8) or purchase bill (F9) first.");
+        return;
+      }
+      const el = document.querySelector<HTMLButtonElement>(`#dashboard-main [data-shortcut="${command}"]`);
+      if (el && !el.disabled) el.click();
+      else if (el?.disabled) toast("Add at least one valid line item before saving.");
+      return;
+    }
+
+    if (command === "closeVoucher") {
+      if (!inVoucher) return;
+      if (document.querySelector('#dashboard-main form[aria-busy="true"]')) {
+        toast("Wait for the current submission to finish.");
+        return;
+      }
+      if (document.querySelector("#dashboard-main form[data-edited], #dashboard-main [data-has-draft='true']") &&
+          !window.confirm("Close this voucher? Unsaved changes may be lost.")) return;
+      setNewSale(false);
+      setNewPurchase(false);
+      setProduct("");
+      return;
+    }
+
+    if (command === "refresh") {
+      const btn = document.querySelector<HTMLButtonElement>('#dashboard-main [data-shortcut="refresh"]');
+      if (btn && !btn.disabled) btn.click();
+      else if (activeSection === "overview") {
+        overviewCacheRef.current.clear();
+        loadOverview({ force: true });
+        loadHealth();
+      } else {
+        setReload(prev => !prev);
+      }
+      return;
+    }
+
     const action = command === "date" && inVoucher ? (newSale ? "sale" : "purchase") : command;
     const voucher = action === "sale" || action === "purchase";
-    const book = ["purchases", "sales", "daybook", "cash", "gst", "gstr2b"].includes(action);
-    const section = book ? "books" : voucher || action === "product" ? "inventory" :
+    const book = [
+      "purchases", "sales", "daybook", "cash", "gst", "gstr2b",
+      "presetMonth", "presetLastMonth", "presetQuarter", "presetFy",
+      "exportCsv", "exportGstr1",
+    ].includes(action);
+    const periodTarget = action === "period" ? (activeSection === "overview" ? "overview" : "books") : null;
+    const section =
+      periodTarget ? periodTarget :
+      book ? "books" :
+      voucher || ["product", "stockValuation", "lowStock"].includes(action) ? "inventory" :
+      ["profitLoss", "cashFlow"].includes(action) ? "finance" :
+      action === "stockHistory" ? "ledger" :
+      ["activeLoans", "licensesReport"].includes(action) ? "loans" :
+      ["companyProfile", "printSettings"].includes(action) ? "settings" :
       ["payment", "receipt", "contact"].includes(action) ? "parties" :
       action === "search" || action === "date" ? "overview" : action;
+
     const sameVoucher = inVoucher && (action === "sale" ? newSale : action === "purchase" && newPurchase);
-    const leaving = section !== activeSection || (voucher && !sameVoucher) || (book && activeSection === "books");
+    const leaving = section !== activeSection || (voucher && !sameVoucher) || (book && activeSection === "books" && !["exportCsv", "exportGstr1", "presetMonth", "presetLastMonth", "presetQuarter", "presetFy"].includes(action));
     if (leaving && document.querySelector('#dashboard-main form[aria-busy="true"]')) {
       toast("Wait for the current submission to finish.");
       return;
@@ -463,7 +526,17 @@ export default function Dashboard({
     if (!main) return;
     const section = navItems.some(item => item.id === target.id);
     const activate = () => {
-      const el = section ? main : main.querySelector<HTMLElement>('[data-shortcut="' + target.id + '"]');
+      if (target.id === "exportGstr1") {
+        const salesTab = main.querySelector<HTMLButtonElement>('[data-shortcut="sales"]');
+        if (salesTab && salesTab.getAttribute("aria-selected") !== "true") {
+          salesTab.click();
+          return false;
+        }
+      }
+      const selector = target.id === "period"
+        ? '[data-shortcut="period"], [data-shortcut="date"]'
+        : '[data-shortcut="' + target.id + '"]';
+      const el = section ? main : main.querySelector<HTMLElement>(selector);
       if (!el) return false;
       el.focus({ preventScroll: true });
       el.scrollIntoView({ block: section ? "start" : "center" });
@@ -697,6 +770,7 @@ export default function Dashboard({
               {activeSection === "overview" && (
                 <button
                   type="button"
+                  data-shortcut="refresh"
                   onClick={() => {
                     overviewCacheRef.current.clear();
                     loadOverview({ force: true });
@@ -883,8 +957,12 @@ export default function Dashboard({
                       )}
                     </AnimatePresence>
                     <TopProductsCard />
-                    <StockAlertSmart data={lowStockData} />
-                    <StockValuation />
+                    <div tabIndex={-1} data-shortcut="lowStock">
+                      <StockAlertSmart data={lowStockData} />
+                    </div>
+                    <div tabIndex={-1} data-shortcut="stockValuation">
+                      <StockValuation />
+                    </div>
                   </>
                 )}
               </section>
@@ -893,8 +971,12 @@ export default function Dashboard({
             {/* FINANCE SECTION */}
             {activeSection === "finance" && (
               <section id="finance" className={styles.sectionStack}>
-                <ProfitLossReport />
-                <CashFlowWatch data={overviewData?.cashFlow} />
+                <div tabIndex={-1} data-shortcut="profitLoss">
+                  <ProfitLossReport />
+                </div>
+                <div tabIndex={-1} data-shortcut="cashFlow">
+                  <CashFlowWatch data={overviewData?.cashFlow} />
+                </div>
               </section>
             )}
 
@@ -909,14 +991,16 @@ export default function Dashboard({
             {activeSection === "ledger" && (
               <section id="ledger" className={styles.sectionStack}>
                 <LedgerEntries />
-                {stockHistoryData ? (
-                  <StockHistory data={stockHistoryData} />
-                ) : (
-                  <div className={styles.loadingBox} role="status">
-                    <span className={styles.spinner} aria-hidden="true" />
-                    <span>Loading stock movement logs…</span>
-                  </div>
-                )}
+                <div tabIndex={-1} data-shortcut="stockHistory">
+                  {stockHistoryData ? (
+                    <StockHistory data={stockHistoryData} />
+                  ) : (
+                    <div className={styles.loadingBox} role="status">
+                      <span className={styles.spinner} aria-hidden="true" />
+                      <span>Loading stock movement logs…</span>
+                    </div>
+                  )}
+                </div>
                 <SalesReport />
               </section>
             )}
@@ -932,8 +1016,12 @@ export default function Dashboard({
             {/* LOANS SECTION */}
             {activeSection === "loans" && (
               <section id="loans" className={styles.sectionStack}>
-                <ActiveLoans data={loans} loading={loadingLoans} setLoans={setLoans} />
-                <License_Report />
+                <div tabIndex={-1} data-shortcut="activeLoans">
+                  <ActiveLoans data={loans} loading={loadingLoans} setLoans={setLoans} />
+                </div>
+                <div tabIndex={-1} data-shortcut="licensesReport">
+                  <License_Report />
+                </div>
               </section>
             )}
 
@@ -964,14 +1052,20 @@ export default function Dashboard({
                     </button>
                   </div>
                 </div>}
-                {email && <CompanyProfileForm email={email} />}
                 {email && (
-                  <PrintSettingsPanel
-                    email={email}
-                    value={printSettings}
-                    onChange={setPrintSettings}
-                    onSaved={(saved) => setPrintSettings(saved)}
-                  />
+                  <div tabIndex={-1} data-shortcut="companyProfile">
+                    <CompanyProfileForm email={email} />
+                  </div>
+                )}
+                {email && (
+                  <div tabIndex={-1} data-shortcut="printSettings">
+                    <PrintSettingsPanel
+                      email={email}
+                      value={printSettings}
+                      onChange={setPrintSettings}
+                      onSaved={(saved) => setPrintSettings(saved)}
+                    />
+                  </div>
                 )}
                 <div className={styles.panelCard}>
                   <UserProfile
