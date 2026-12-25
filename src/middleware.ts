@@ -3,7 +3,7 @@ import { clerkMiddleware, createRouteMatcher } from '@clerk/nextjs/server';
 
 const isPrivateRoute = createRouteMatcher([
   '/profile', '/loan', '/dashboard', '/dashboard/loan-licenses', '/dashboard/loan-licenses/add', '/dashboard/loan-licenses/edit'
-  , '/businessInsights', '/inventory', '/invoice', '/bill', '/business', '/transactions', '/licenses'
+  , '/businessInsights', '/inventory', '/invoice', '/bill', '/business', '/transactions', '/licenses', '/audit-pack'
 ])
 
 export default clerkMiddleware(async (auth, req) => {

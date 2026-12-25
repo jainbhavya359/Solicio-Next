@@ -7,11 +7,13 @@ import {
   Calendar,
   Download,
   Eye,
+  FileArchive,
   FileCheck2,
   FileJson,
   FileSpreadsheet,
   GitCompareArrows,
   Landmark,
+  Printer,
   ReceiptText,
   RefreshCw,
   Search,
@@ -184,6 +186,7 @@ export default function BooksWorkspace({ email }: { email: string }) {
   const [data, setData] = useState<BooksPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [downloadingAuditPack, setDownloadingAuditPack] = useState(false);
   const [docVoucherNo, setDocVoucherNo] = useState<string | null>(null);
 
   const loadBooks = useCallback(
@@ -282,6 +285,33 @@ export default function BooksWorkspace({ email }: { email: string }) {
       ),
     [data, q]
   );
+
+  const handleDownloadAuditPack = async () => {
+    if (!email || downloadingAuditPack) return;
+    setDownloadingAuditPack(true);
+    setError(null);
+    try {
+      const url = `/api/books/audit-pack?email=${encodeURIComponent(email)}&from=${encodeURIComponent(fromDate)}&to=${encodeURIComponent(toDate)}`;
+      const res = await fetch(url);
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(body?.error || "Failed to generate audit pack.");
+      }
+      const blob = await res.blob();
+      const objUrl = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = objUrl;
+      link.download = `solicio-audit-pack-${fromDate}-to-${toDate}.zip`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(objUrl);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to generate audit pack. Please retry.");
+    } finally {
+      setDownloadingAuditPack(false);
+    }
+  };
 
   const handleExportGstr1Json = () => {
     const url = `/api/books/gstr1?email=${encodeURIComponent(email)}&from=${encodeURIComponent(fromDate)}&to=${encodeURIComponent(toDate)}`;
@@ -481,6 +511,26 @@ export default function BooksWorkspace({ email }: { email: string }) {
           <button type="button" data-shortcut="refresh" onClick={() => loadBooks()} disabled={loading} className={styles.quietButton}>
             <RefreshCw size={15} aria-hidden="true" />
             Refresh
+          </button>
+          <a
+            href={`/audit-pack?from=${encodeURIComponent(fromDate)}&to=${encodeURIComponent(toDate)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={styles.quietButton}
+            title="Open printable A4 audit working papers binder"
+          >
+            <Printer size={15} aria-hidden="true" />
+            Audit Binder
+          </a>
+          <button
+            type="button"
+            onClick={handleDownloadAuditPack}
+            disabled={downloadingAuditPack || !email}
+            className={styles.primaryButton}
+            title="Download all registers, GST/GSTR-2B, FIFO valuation, P&L, exceptions, and SHA-256 manifest as a .zip"
+          >
+            <FileArchive size={15} aria-hidden="true" />
+            {downloadingAuditPack ? "Preparing…" : "Audit Pack (.zip)"}
           </button>
         </div>
       </div>
