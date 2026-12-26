@@ -8,6 +8,8 @@ import AnalyticsTracker from "@/src/components/telemetry/AnalyticsTracker"
 import "./globals.css";
 import { Toaster } from "react-hot-toast";
 
+import { TraceDockProvider } from "@/src/components/TraceDockProvider";
+
 const outfit = Outfit({
   variable: "--font-outfit",
   subsets: ["latin"],
@@ -28,6 +30,7 @@ export default function RootLayout({
       <html lang="en">
         <body className={`${outfit.variable} font-sans bg-white text-slate-900 antialiased`}>
           <AnalyticsTracker />
+          <TraceDockProvider />
           {children}
         </body>
       </html>
