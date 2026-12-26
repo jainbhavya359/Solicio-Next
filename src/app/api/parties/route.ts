@@ -1,3 +1,4 @@
+import { withTelemetry as withTraceDock } from "@tracedock-dev/nextjs";
 import connect from "@/src/dbConfig/dbConnection";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
 import { CACHE_KEYS, CACHE_TTL, cacheHeaders, getOrSetCache, invalidateCache } from "@/src/lib/cache/redis";
@@ -11,7 +12,7 @@ function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-export async function POST(req: NextRequest) {
+async function _POST(req: NextRequest) {
   try {
     const payload = await req.json();
     const authResult = await requireAuthenticatedBusiness(payload?.email);
@@ -79,7 +80,7 @@ export async function POST(req: NextRequest) {
   }
 }
 
-export async function GET(req: NextRequest) {
+async function _GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     const authResult = await requireAuthenticatedBusiness(searchParams.get("email"));
@@ -127,7 +128,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-export async function PUT(req: NextRequest) {
+async function _PUT(req: NextRequest) {
   try {
     const payload = await req.json();
     const authResult = await requireAuthenticatedBusiness(payload?.email);
@@ -196,3 +197,7 @@ export async function PUT(req: NextRequest) {
     );
   }
 }
+
+export const POST = withTraceDock(_POST, { route: "/api/parties" });
+export const GET = withTraceDock(_GET, { route: "/api/parties" });
+export const PUT = withTraceDock(_PUT, { route: "/api/parties" });

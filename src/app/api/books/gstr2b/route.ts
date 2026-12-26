@@ -1,3 +1,4 @@
+import { withTelemetry as withTraceDock } from "@tracedock-dev/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import connect from "@/src/dbConfig/dbConnection";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
@@ -20,7 +21,7 @@ import {
 
 export const dynamic = "force-dynamic";
 
-export async function GET(req: NextRequest) {
+async function _GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     const authResult = await requireAuthenticatedBusiness(searchParams.get("email"));
@@ -55,7 +56,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-export async function POST(req: NextRequest) {
+async function _POST(req: NextRequest) {
   try {
     const body = await req.json();
     const authResult = await requireAuthenticatedBusiness(body?.email);
@@ -141,7 +142,7 @@ export async function POST(req: NextRequest) {
 
 const VALID_DECISIONS: Gstr2bDecisionStatus[] = ["NONE", "ACCEPTED", "HOLD_ITC", "DISPUTED"];
 
-export async function PATCH(req: NextRequest) {
+async function _PATCH(req: NextRequest) {
   try {
     const body = await req.json();
     const authResult = await requireAuthenticatedBusiness(body?.email);
@@ -186,7 +187,7 @@ export async function PATCH(req: NextRequest) {
   }
 }
 
-export async function DELETE(req: NextRequest) {
+async function _DELETE(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     const authResult = await requireAuthenticatedBusiness(searchParams.get("email"));
@@ -206,3 +207,8 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: "Failed to clear GSTR-2B snapshot" }, { status: 500 });
   }
 }
+
+export const GET = withTraceDock(_GET, { route: "/api/books/gstr2b" });
+export const POST = withTraceDock(_POST, { route: "/api/books/gstr2b" });
+export const PATCH = withTraceDock(_PATCH, { route: "/api/books/gstr2b" });
+export const DELETE = withTraceDock(_DELETE, { route: "/api/books/gstr2b" });

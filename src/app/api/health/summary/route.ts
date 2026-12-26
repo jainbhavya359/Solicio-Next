@@ -1,9 +1,10 @@
+import { withTelemetry as withTraceDock } from "@tracedock-dev/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
 import { cacheHeaders } from "@/src/lib/cache/redis";
 import { getHealthSummary } from "@/src/lib/services/health";
 
-export async function GET(req: NextRequest) {
+async function _GET(req: NextRequest) {
   try {
     const authResult = await requireAuthenticatedBusiness(
       req.nextUrl.searchParams.get("email")
@@ -24,3 +25,5 @@ export async function GET(req: NextRequest) {
     );
   }
 }
+
+export const GET = withTraceDock(_GET, { route: "/api/health/summary" });

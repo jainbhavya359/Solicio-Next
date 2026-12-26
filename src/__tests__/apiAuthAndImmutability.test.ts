@@ -61,7 +61,10 @@ describe("API authorization & financial immutability guards", () => {
     });
 
     const { DELETE } = await import("@/src/app/api/financial-entry/route");
-    const res = await DELETE();
+    const req = new NextRequest("http://localhost:3000/api/financial-entry", {
+      method: "DELETE",
+    });
+    const res = await DELETE(req);
     expect(res.status).toBe(405);
   });
 

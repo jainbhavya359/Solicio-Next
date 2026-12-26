@@ -1,3 +1,4 @@
+import { withTelemetry as withTraceDock } from "@tracedock-dev/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import mongoose from "mongoose";
 import connect from "@/src/dbConfig/dbConnection";
@@ -13,7 +14,7 @@ import { Document } from "@/src/models/DocumentModel";
 import { REVERSAL_VOUCHER_MAP } from "@/src/utils/voucherRules";
 import { roundMoney } from "@/src/utils/money";
 
-export async function POST(req: NextRequest) {
+async function _POST(req: NextRequest) {
   await connect();
   const session = await mongoose.startSession();
 
@@ -251,3 +252,5 @@ export async function POST(req: NextRequest) {
     session.endSession();
   }
 }
+
+export const POST = withTraceDock(_POST, { route: "/api/ledger/reverse" });

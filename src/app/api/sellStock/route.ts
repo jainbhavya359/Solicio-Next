@@ -1,3 +1,4 @@
+import { withTelemetry as withTraceDock } from "@tracedock-dev/nextjs";
 import connect from "@/src/dbConfig/dbConnection";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
 import {
@@ -60,7 +61,7 @@ interface CompanyProfileLean {
   bankDetails?: Record<string, string | undefined>;
 }
 
-export const POST = withTelemetry(async function POST(req: NextRequest) {
+const _POST = withTelemetry(async function POST(req: NextRequest) {
   await connect();
   await Payment.createCollection().catch(() => {});
   const session = await mongoose.startSession();
@@ -528,7 +529,7 @@ export const POST = withTelemetry(async function POST(req: NextRequest) {
   }
 });
 
-export const GET = withTelemetry(async function GET(request: NextRequest) {
+const _GET = withTelemetry(async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const authResult = await requireAuthenticatedBusiness(searchParams.get("email"));
@@ -548,3 +549,6 @@ export const GET = withTelemetry(async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Failed to fetch sales" }, { status: 500 });
   }
 });
+
+export const POST = withTraceDock(_POST, { route: "/api/sellStock" });
+export const GET = withTraceDock(_GET, { route: "/api/sellStock" });

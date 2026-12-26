@@ -1,3 +1,4 @@
+import { withTelemetry as withTraceDock } from "@tracedock-dev/nextjs";
 import connect from "@/src/dbConfig/dbConnection";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
 import { CACHE_KEYS, CACHE_TTL, cacheHeaders, getOrSetCache, invalidateCache } from "@/src/lib/cache/redis";
@@ -5,7 +6,7 @@ import Loan from "@/src/models/LoanModel";
 import { calculateEMI } from "@/src/utils/emiCal";
 import { NextRequest, NextResponse } from "next/server";
 
-export async function GET(req: NextRequest) {
+async function _GET(req: NextRequest) {
   try {
     const authResult = await requireAuthenticatedBusiness(
       req.nextUrl.searchParams.get("email")
@@ -54,7 +55,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-export async function POST(req: NextRequest) {
+async function _POST(req: NextRequest) {
   try {
     const body = await req.json();
     const authResult = await requireAuthenticatedBusiness(body?.email);
@@ -99,3 +100,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Failed to create loan" }, { status: 500 });
   }
 }
+
+export const GET = withTraceDock(_GET, { route: "/api/loans" });
+export const POST = withTraceDock(_POST, { route: "/api/loans" });

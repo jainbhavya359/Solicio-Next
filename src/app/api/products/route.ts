@@ -1,3 +1,4 @@
+import { withTelemetry as withTraceDock } from "@tracedock-dev/nextjs";
 import connect from "@/src/dbConfig/dbConnection";
 import { Products } from "@/src/models/ProductModel";
 import { calculateCompositeStockFromMap } from "@/src/utils/compositeStock";
@@ -7,7 +8,7 @@ import { normalizeUQC } from "@/src/utils/gstCodes";
 import { roundMoney } from "@/src/utils/money";
 import { NextRequest, NextResponse } from "next/server";
 
-export async function GET(request: NextRequest) {
+async function _GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const claimedEmail = searchParams.get("email");
@@ -53,7 +54,7 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+async function _POST(request: NextRequest) {
   try {
     const {
       email: claimedEmail,
@@ -154,7 +155,7 @@ export async function POST(request: NextRequest) {
   }
 }
 
-export async function PUT(request: NextRequest) {
+async function _PUT(request: NextRequest) {
   try {
     const {
       _id,
@@ -231,7 +232,7 @@ export async function PUT(request: NextRequest) {
   }
 }
 
-export async function DELETE(request: NextRequest) {
+async function _DELETE(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const claimedEmail = searchParams.get("email");
@@ -298,3 +299,8 @@ export async function DELETE(request: NextRequest) {
     );
   }
 }
+
+export const GET = withTraceDock(_GET, { route: "/api/products" });
+export const POST = withTraceDock(_POST, { route: "/api/products" });
+export const PUT = withTraceDock(_PUT, { route: "/api/products" });
+export const DELETE = withTraceDock(_DELETE, { route: "/api/products" });

@@ -1,9 +1,10 @@
+import { withTelemetry as withTraceDock } from "@tracedock-dev/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
 import { cacheHeaders } from "@/src/lib/cache/redis";
 import { getCashFlowSummary } from "@/src/lib/services/overview";
 
-export async function GET(req: NextRequest) {
+async function _GET(req: NextRequest) {
   try {
     const authResult = await requireAuthenticatedBusiness(
       req.nextUrl.searchParams.get("email")
@@ -21,3 +22,5 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Failed to load cash flow" }, { status: 500 });
   }
 }
+
+export const GET = withTraceDock(_GET, { route: "/api/cash-flow" });

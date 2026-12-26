@@ -1,3 +1,4 @@
+import { withTelemetry as withTraceDock } from "@tracedock-dev/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import connect from "@/src/dbConfig/dbConnection";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
@@ -6,7 +7,7 @@ import { DAY } from "@/src/lib/alerts/analyse";
 import { reasons, validSettings } from "@/src/lib/alerts/types";
 import { AlertActivity } from "@/src/models/AlertActivityModel";
 
-export async function GET(req: NextRequest) {
+async function _GET(req: NextRequest) {
   try {
     const auth = await requireAuthenticatedBusiness(req.nextUrl.searchParams.get("email"));
     if (!auth.ok) return auth.response;
@@ -18,7 +19,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-export async function PATCH(req: NextRequest) {
+async function _PATCH(req: NextRequest) {
   const invalid = () => NextResponse.json({ error: "Invalid alert action." }, { status: 400 });
   try {
     const input = await req.json().catch(() => null);
@@ -57,3 +58,6 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: "Unable to save alert changes." }, { status: 500 });
   }
 }
+
+export const GET = withTraceDock(_GET, { route: "/api/alerts" });
+export const PATCH = withTraceDock(_PATCH, { route: "/api/alerts" });

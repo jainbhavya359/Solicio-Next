@@ -1,3 +1,4 @@
+import { withTelemetry as withTraceDock } from "@tracedock-dev/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import connect from "@/src/dbConfig/dbConnection";
 import { StockLayer } from "@/src/models/StockLayerModel";
@@ -5,7 +6,7 @@ import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
 import { roundMoney } from "@/src/utils/money";
 import { buildHalfOpenDateRange } from "@/src/utils/dates";
 
-export async function GET(req: NextRequest) {
+async function _GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     const claimedEmail = searchParams.get("email");
@@ -82,3 +83,5 @@ export async function GET(req: NextRequest) {
     );
   }
 }
+
+export const GET = withTraceDock(_GET, { route: "/api/stock-valuation" });

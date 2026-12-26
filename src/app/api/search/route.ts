@@ -1,3 +1,4 @@
+import { withTelemetry as withTraceDock } from "@tracedock-dev/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import { spawn } from "child_process";
 import connect from "@/src/dbConfig/dbConnection";
@@ -5,7 +6,7 @@ import { LedgerEntry } from "@/src/models/LedgerEntryModel";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
 import path from "path";
 
-export async function POST(req: NextRequest) {
+async function _POST(req: NextRequest) {
   try {
     const { email: claimedEmail, query } = await req.json();
 
@@ -111,3 +112,5 @@ export async function POST(req: NextRequest) {
     );
   }
 }
+
+export const POST = withTraceDock(_POST, { route: "/api/search" });

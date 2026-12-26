@@ -1,3 +1,4 @@
+import { withTelemetry as withTraceDock } from "@tracedock-dev/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import connect from "@/src/dbConfig/dbConnection";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
@@ -18,7 +19,7 @@ export const dynamic = "force-dynamic";
  * and persists the snapshot in MongoDB. When switched to live GSP mode, wire the
  * taxpayer's OTP-based read-only GSP token here (never store GST Portal passwords).
  */
-export async function POST(req: NextRequest) {
+async function _POST(req: NextRequest) {
   try {
     const body = await req.json();
     const authResult = await requireAuthenticatedBusiness(body?.email);
@@ -124,3 +125,5 @@ export async function POST(req: NextRequest) {
     );
   }
 }
+
+export const POST = withTraceDock(_POST, { route: "/api/books/gstr2b/sync" });

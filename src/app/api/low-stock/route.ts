@@ -1,3 +1,4 @@
+import { withTelemetry as withTraceDock } from "@tracedock-dev/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import connect from "@/src/dbConfig/dbConnection";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
@@ -101,7 +102,7 @@ function evaluateSeverity(
   };
 }
 
-export async function GET(req: NextRequest) {
+async function _GET(req: NextRequest) {
   try {
     const authResult = await requireAuthenticatedBusiness(
       req.nextUrl.searchParams.get("email")
@@ -222,3 +223,5 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Failed to compute low stock" }, { status: 500 });
   }
 }
+
+export const GET = withTraceDock(_GET, { route: "/api/low-stock" });

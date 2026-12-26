@@ -1,10 +1,11 @@
+import { withTelemetry as withTraceDock } from "@tracedock-dev/nextjs";
 import connect from "@/src/dbConfig/dbConnection";
 import License from "@/src/models/LicensesModel";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
 import { CACHE_KEYS, CACHE_TTL, cacheHeaders, getOrSetCache, invalidateCache } from "@/src/lib/cache/redis";
 import { NextRequest, NextResponse } from "next/server";
 
-export async function POST(req: NextRequest) {
+async function _POST(req: NextRequest) {
   try {
     const body = await req.json();
     const authResult = await requireAuthenticatedBusiness(body?.email);
@@ -47,7 +48,7 @@ export async function POST(req: NextRequest) {
   }
 }
 
-export async function GET(req: NextRequest) {
+async function _GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     const claimedEmail = searchParams.get("email");
@@ -76,7 +77,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-export async function DELETE(req: NextRequest) {
+async function _DELETE(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     const id = searchParams.get("id");
@@ -120,3 +121,7 @@ export async function DELETE(req: NextRequest) {
     );
   }
 }
+
+export const POST = withTraceDock(_POST, { route: "/api/licenses" });
+export const GET = withTraceDock(_GET, { route: "/api/licenses" });
+export const DELETE = withTraceDock(_DELETE, { route: "/api/licenses" });

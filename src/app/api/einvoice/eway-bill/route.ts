@@ -1,3 +1,4 @@
+import { withTelemetry as withTraceDock } from "@tracedock-dev/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import connect from "@/src/dbConfig/dbConnection";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
@@ -11,7 +12,7 @@ import {
   type VehicleTypeCode,
 } from "@/src/lib/gst/eWayBill";
 
-export async function POST(req: NextRequest) {
+async function _POST(req: NextRequest) {
   try {
     const body = await req.json();
     const authResult = await requireAuthenticatedBusiness(body?.email);
@@ -107,7 +108,7 @@ export async function POST(req: NextRequest) {
   }
 }
 
-export async function DELETE(req: NextRequest) {
+async function _DELETE(req: NextRequest) {
   try {
     const body = await req.json();
     const authResult = await requireAuthenticatedBusiness(body?.email);
@@ -152,3 +153,6 @@ export async function DELETE(req: NextRequest) {
     );
   }
 }
+
+export const POST = withTraceDock(_POST, { route: "/api/einvoice/eway-bill" });
+export const DELETE = withTraceDock(_DELETE, { route: "/api/einvoice/eway-bill" });

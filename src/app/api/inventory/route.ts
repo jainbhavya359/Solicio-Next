@@ -1,9 +1,10 @@
+import { withTelemetry as withTraceDock } from "@tracedock-dev/nextjs";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
 import { cacheHeaders } from "@/src/lib/cache/redis";
 import { getInventorySummary } from "@/src/lib/services/inventory";
 import { NextRequest, NextResponse } from "next/server";
 
-export async function GET(req: NextRequest) {
+async function _GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     const authResult = await requireAuthenticatedBusiness(searchParams.get("email"));
@@ -20,3 +21,5 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Failed to load inventory" }, { status: 500 });
   }
 }
+
+export const GET = withTraceDock(_GET, { route: "/api/inventory" });

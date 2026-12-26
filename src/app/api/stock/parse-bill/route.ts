@@ -1,3 +1,4 @@
+import { withTelemetry as withTraceDock } from "@tracedock-dev/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import connect from "@/src/dbConfig/dbConnection";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
@@ -26,7 +27,7 @@ const ALLOWED_MIME_TYPES = new Set([
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024; // 5 MB
 
-export async function POST(req: NextRequest) {
+async function _POST(req: NextRequest) {
   try {
     const formData = await req.formData();
     const claimedEmail =
@@ -138,3 +139,5 @@ export async function POST(req: NextRequest) {
     );
   }
 }
+
+export const POST = withTraceDock(_POST, { route: "/api/stock/parse-bill" });

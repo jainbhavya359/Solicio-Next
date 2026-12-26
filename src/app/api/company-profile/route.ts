@@ -1,3 +1,4 @@
+import { withTelemetry as withTraceDock } from "@tracedock-dev/nextjs";
 import connect from "@/src/dbConfig/dbConnection";
 import { CompanyProfile } from "@/src/models/CompanyProfileModel";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
@@ -6,7 +7,7 @@ import { isValidGSTIN, isValidPincode, resolveStateByCode, resolveStateCode } fr
 import { normalizePrintSettings } from "@/src/utils/printSettings";
 import { NextRequest, NextResponse } from "next/server";
 
-export async function POST(req: NextRequest) {
+async function _POST(req: NextRequest) {
   try {
     const payload = await req.json();
     const authResult = await requireAuthenticatedBusiness(payload?.email);
@@ -125,7 +126,7 @@ export async function POST(req: NextRequest) {
   }
 }
 
-export async function GET(req: NextRequest) {
+async function _GET(req: NextRequest) {
   try {
     const claimedEmail = req.nextUrl.searchParams.get("email");
     const authResult = await requireAuthenticatedBusiness(claimedEmail);
@@ -152,3 +153,6 @@ export async function GET(req: NextRequest) {
     );
   }
 }
+
+export const POST = withTraceDock(_POST, { route: "/api/company-profile" });
+export const GET = withTraceDock(_GET, { route: "/api/company-profile" });

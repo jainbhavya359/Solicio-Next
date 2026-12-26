@@ -1,3 +1,4 @@
+import { withTelemetry as withTraceDock } from "@tracedock-dev/nextjs";
 import connect from "@/src/dbConfig/dbConnection";
 import { Products } from "@/src/models/ProductModel";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
@@ -11,7 +12,7 @@ interface RecipeInputItem {
   qtyRequired: number;
 }
 
-export async function POST(req: NextRequest) {
+async function _POST(req: NextRequest) {
   try {
     const {
       email: claimedEmail,
@@ -108,3 +109,5 @@ export async function POST(req: NextRequest) {
     );
   }
 }
+
+export const POST = withTraceDock(_POST, { route: "/api/composite-product" });

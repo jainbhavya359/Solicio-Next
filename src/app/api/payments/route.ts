@@ -1,3 +1,4 @@
+import { withTelemetry as withTraceDock } from "@tracedock-dev/nextjs";
 import connect from "@/src/dbConfig/dbConnection";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
 import { CACHE_KEYS, invalidateCache } from "@/src/lib/cache/redis";
@@ -11,7 +12,7 @@ import { roundMoney } from "@/src/utils/money";
 
 export const dynamic = "force-dynamic";
 
-export async function POST(req: NextRequest) {
+async function _POST(req: NextRequest) {
   await connect();
   await Payment.createCollection().catch(() => {});
   const session = await mongoose.startSession();
@@ -113,7 +114,7 @@ export async function POST(req: NextRequest) {
   }
 }
 
-export async function GET(request: NextRequest) {
+async function _GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const authResult = await requireAuthenticatedBusiness(searchParams.get("email"));
@@ -142,3 +143,6 @@ export async function GET(request: NextRequest) {
     );
   }
 }
+
+export const POST = withTraceDock(_POST, { route: "/api/payments" });
+export const GET = withTraceDock(_GET, { route: "/api/payments" });

@@ -1,3 +1,4 @@
+import { withTelemetry as withTraceDock } from "@tracedock-dev/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import connect from "@/src/dbConfig/dbConnection";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
@@ -12,7 +13,7 @@ export const dynamic = "force-dynamic";
 
 const BOOK_QUERY_LIMIT = 500;
 
-export async function GET(req: NextRequest) {
+async function _GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     const authResult = await requireAuthenticatedBusiness(searchParams.get("email"));
@@ -133,3 +134,5 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Failed to load business books" }, { status: 500 });
   }
 }
+
+export const GET = withTraceDock(_GET, { route: "/api/books" });

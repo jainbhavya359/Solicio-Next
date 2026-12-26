@@ -1,3 +1,4 @@
+import { withTelemetry as withTraceDock } from "@tracedock-dev/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
 import { cacheHeaders } from "@/src/lib/cache/redis";
@@ -6,7 +7,7 @@ import { formatBusinessDateYMD } from "@/src/utils/dates";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(req: NextRequest) {
+async function _GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     const authResult = await requireAuthenticatedBusiness(
@@ -40,3 +41,5 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: message }, { status });
   }
 }
+
+export const GET = withTraceDock(_GET, { route: "/api/dashboard/overview" });

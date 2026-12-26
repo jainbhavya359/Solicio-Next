@@ -1,3 +1,4 @@
+import { withTelemetry as withTraceDock } from "@tracedock-dev/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import connect from "@/src/dbConfig/dbConnection";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
@@ -9,7 +10,7 @@ import type { BookDocumentInput } from "@/src/utils/books";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(req: NextRequest) {
+async function _GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     const authResult = await requireAuthenticatedBusiness(searchParams.get("email"));
@@ -62,3 +63,5 @@ export async function GET(req: NextRequest) {
     );
   }
 }
+
+export const GET = withTraceDock(_GET, { route: "/api/books/gstr1" });

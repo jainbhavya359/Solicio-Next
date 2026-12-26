@@ -1,3 +1,4 @@
+import { withTelemetry as withTraceDock } from "@tracedock-dev/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import connect from "@/src/dbConfig/dbConnection";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
@@ -6,7 +7,7 @@ import { buildEInvoiceSchemaV11, type DocumentForEInvoice } from "@/src/lib/gst/
 
 export const dynamic = "force-dynamic";
 
-export async function GET(req: NextRequest) {
+async function _GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     const voucherNo = searchParams.get("voucherNo");
@@ -38,3 +39,5 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Failed to build e-Invoice schema" }, { status: 500 });
   }
 }
+
+export const GET = withTraceDock(_GET, { route: "/api/einvoice/schema" });

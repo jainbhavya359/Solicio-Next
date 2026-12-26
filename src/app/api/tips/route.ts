@@ -1,9 +1,10 @@
+import { withTelemetry as withTraceDock } from "@tracedock-dev/nextjs";
 import connect from "@/src/dbConfig/dbConnection";
 import { CACHE_KEYS, CACHE_TTL, cacheHeaders, getOrSetCache } from "@/src/lib/cache/redis";
 import Tips from "@/src/models/TipsModel";
 import { NextResponse } from "next/server";
 
-export async function GET() {
+async function _GET() {
   try {
     const { data: allTips, cacheStatus, cacheReason } = await getOrSetCache(
       CACHE_KEYS.tips(),
@@ -35,3 +36,5 @@ export async function GET() {
     return NextResponse.json({ error: "Tips api failed" }, { status: 500 });
   }
 }
+
+export const GET = withTraceDock(_GET, { route: "/api/tips" });

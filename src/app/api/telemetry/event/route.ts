@@ -1,7 +1,8 @@
+import { withTelemetry as withTraceDock } from "@tracedock-dev/nextjs";
 import { NextResponse } from 'next/server';
 import { logger } from '@/src/lib/telemetry/logger';
 
-export async function POST(req: Request) {
+async function _POST(req: Request) {
   try {
     const text = await req.text();
     let body;
@@ -30,3 +31,5 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: false }, { status: 500 });
   }
 }
+
+export const POST = withTraceDock(_POST, { route: "/api/telemetry/event" });

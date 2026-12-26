@@ -1,3 +1,4 @@
+import { withTelemetry as withTraceDock } from "@tracedock-dev/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import connect from "@/src/dbConfig/dbConnection";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
@@ -8,7 +9,7 @@ import { VOUCHER_RULES } from "@/src/utils/voucherRules";
 import { mulMoney } from "@/src/utils/money";
 import mongoose from "mongoose";
 
-export async function POST(req: NextRequest) {
+async function _POST(req: NextRequest) {
   await connect();
   const session = await mongoose.startSession();
 
@@ -103,7 +104,7 @@ export async function POST(req: NextRequest) {
   }
 }
 
-export async function GET(req: NextRequest) {
+async function _GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     const authResult = await requireAuthenticatedBusiness(searchParams.get("email"));
@@ -175,3 +176,6 @@ export async function GET(req: NextRequest) {
     );
   }
 }
+
+export const POST = withTraceDock(_POST, { route: "/api/ledger" });
+export const GET = withTraceDock(_GET, { route: "/api/ledger" });

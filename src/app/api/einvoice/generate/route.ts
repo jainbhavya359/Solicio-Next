@@ -1,3 +1,4 @@
+import { withTelemetry as withTraceDock } from "@tracedock-dev/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import connect from "@/src/dbConfig/dbConnection";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
@@ -5,7 +6,7 @@ import { Document } from "@/src/models/DocumentModel";
 import { buildEInvoiceSchemaV11, type DocumentForEInvoice } from "@/src/lib/gst/eInvoiceSchema";
 import { getEInvoiceProvider } from "@/src/lib/gst/eInvoiceProvider";
 
-export async function POST(req: NextRequest) {
+async function _POST(req: NextRequest) {
   try {
     const body = await req.json();
     const authResult = await requireAuthenticatedBusiness(body?.email);
@@ -98,3 +99,5 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }
+
+export const POST = withTraceDock(_POST, { route: "/api/einvoice/generate" });

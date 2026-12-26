@@ -1,10 +1,11 @@
+import { withTelemetry as withTraceDock } from "@tracedock-dev/nextjs";
 import connect from "@/src/dbConfig/dbConnection";
 import Loan from "@/src/models/LoanModel";
 import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
 import { CACHE_KEYS, invalidateCache } from "@/src/lib/cache/redis";
 import { NextRequest, NextResponse } from "next/server";
 
-export async function DELETE(request: NextRequest) {
+async function _DELETE(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const id = searchParams.get("id");
@@ -48,3 +49,5 @@ export async function DELETE(request: NextRequest) {
     );
   }
 }
+
+export const DELETE = withTraceDock(_DELETE, { route: "/api/deleteLoan" });
