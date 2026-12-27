@@ -13,8 +13,18 @@ interface CachedEmailEntry {
   expiresAt: number;
 }
 
-const userEmailCache = new Map<string, CachedEmailEntry>();
-const inFlightEmailLookups = new Map<string, Promise<string | null>>();
+// Next can evaluate this module separately for SSR and individual route bundles.
+// Share only the verified userId lookup within this server process.
+const authGlobal = globalThis as typeof globalThis & {
+  solicioEmailLookups?: {
+    userEmailCache: Map<string, CachedEmailEntry>;
+    inFlightEmailLookups: Map<string, Promise<string | null>>;
+  };
+};
+const { userEmailCache, inFlightEmailLookups } = (authGlobal.solicioEmailLookups ??= {
+  userEmailCache: new Map<string, CachedEmailEntry>(),
+  inFlightEmailLookups: new Map<string, Promise<string | null>>(),
+});
 
 function extractEmailFromClaims(claims: unknown): string | null {
   if (!claims || typeof claims !== "object") return null;

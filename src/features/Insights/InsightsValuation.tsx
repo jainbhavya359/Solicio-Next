@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { Layers } from "lucide-react";
-import { fetchInsight } from "@/src/lib/api/businessInsights";
+import { fetchValuationComparison, type ValuationRow } from "@/src/lib/api/businessInsights";
 import { formatLocalDateYMD } from "@/src/utils/dates";
 import { subMoney, sumMoney } from "@/src/utils/money";
 import {
@@ -12,13 +12,6 @@ import type { InsightResult } from "./useInsightQuery";
 import styles from "./BusinessInsights.module.css";
 
 type DateRange = { from: string; to: string };
-
-interface ValuationRow {
-  product: string;
-  unit: string;
-  quantity: number;
-  value: number;
-}
 
 interface ValuationComparison {
   opening: ValuationRow[];
@@ -43,14 +36,10 @@ export default function StockValuationComparison({ email, revision }: { email: s
 
   useEffect(() => {
     const request = new AbortController();
-    const opening = fetchInsight<{ items: ValuationRow[] }>("/api/stock-valuation", email, request.signal, range.from);
-    const closing = range.from === range.to ? opening :
-      fetchInsight<{ items: ValuationRow[] }>("/api/stock-valuation", email, request.signal, range.to);
-
-    Promise.all([opening, closing]).then(
-      ([first, last]) => {
+    fetchValuationComparison(email, range.from, range.to, request.signal).then(
+      (data) => {
         if (!request.signal.aborted) {
-          setResponse({ key, result: { status: "ready", data: { opening: first.items, closing: last.items } } });
+          setResponse({ key, result: { status: "ready", data } });
         }
       },
       () => {

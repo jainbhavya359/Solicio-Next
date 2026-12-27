@@ -93,6 +93,12 @@ LedgerEntrySchema.index({
   date: -1,
 });
 
+// Cover last sale by product and 30-day quantity sold without fetching ledger rows.
+LedgerEntrySchema.index(
+  { email: 1, date: -1, itemName: 1, unit: 1, creditQty: 1 },
+  { name: "sale_analysis", partialFilterExpression: { voucherType: "Sale", isReversal: false } }
+);
+
 /**
  * 3️⃣ Product-wise aggregation (FIFO, movement, analytics)
  */

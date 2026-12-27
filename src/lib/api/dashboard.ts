@@ -69,7 +69,7 @@ export interface LowStockDataPayload {
       status: string;
     }>;
   };
-  noAlerts: Array<{ product: string; unit: string; message: string }>;
+  noAlertCount: number;
 }
 
 export interface OverviewDashboardResult {
@@ -179,7 +179,7 @@ export async function fetchOverviewDashboardData(
 export async function fetchInventoryTabData(email: string, signal?: AbortSignal) {
   const [inventoryRes, lowStockRes] = await Promise.allSettled([
     axios.get<InventorySummaryPayload>("/api/inventory", { params: { email }, signal }),
-    axios.get<LowStockDataPayload>("/api/low-stock", { params: { email }, signal }),
+    axios.get<LowStockDataPayload>("/api/low-stock", { params: { email, view: "alerts" }, signal }),
   ]);
   return {
     inventory: settledValue<InventorySummaryPayload>(inventoryRes),

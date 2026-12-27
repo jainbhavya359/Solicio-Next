@@ -2,7 +2,6 @@ import connect from "@/src/dbConfig/dbConnection";
 import {
   CACHE_KEYS,
   CACHE_TTL,
-  getLedgerCacheVersion,
   getOrSetCache,
   type CachedResult,
 } from "@/src/lib/cache/redis";
@@ -454,11 +453,10 @@ function buildPnlPipeline(rangeStart: Date, rangeEnd: Date) {
 export async function getCashFlowSummary(
   email: string
 ): Promise<CachedResult<CashFlowData>> {
-  const rev = await getLedgerCacheVersion(email);
   const todayIST = formatBusinessDateYMD();
 
   return getOrSetCache<CashFlowData>(
-    CACHE_KEYS.cashFlow(email, rev, todayIST),
+    CACHE_KEYS.cashFlow(email, todayIST),
     CACHE_TTL.cashFlow,
     async () => {
       await connect();
@@ -540,10 +538,8 @@ export async function getOverviewCriticalData(
   const prevTo = formatBusinessDateYMD(new Date(startInclusive.getTime() - DAY_MS));
   const todayIST = formatBusinessDateYMD();
 
-  const rev = await getLedgerCacheVersion(email);
-
   return getOrSetCache<OverviewCriticalPayload>(
-    CACHE_KEYS.overview(email, rev, from, to, todayIST),
+    CACHE_KEYS.overview(email, from, to, todayIST),
     CACHE_TTL.overview,
     async () => {
       await connect();

@@ -2,7 +2,6 @@ import connect from "@/src/dbConfig/dbConnection";
 import {
   CACHE_KEYS,
   CACHE_TTL,
-  getLedgerCacheVersion,
   getOrSetCache,
   type CachedResult,
 } from "@/src/lib/cache/redis";
@@ -25,20 +24,19 @@ import type { BusinessHealthData } from "@/src/features/health/BusinessHealthCar
 export async function getHealthSummary(
   email: string
 ): Promise<CachedResult<BusinessHealthData & Record<string, unknown>>> {
-  const rev = await getLedgerCacheVersion(email);
   const todayIST = formatBusinessDateYMD();
 
   return getOrSetCache(
-    CACHE_KEYS.healthSummary(email, rev, todayIST),
+    CACHE_KEYS.healthSummary(email, todayIST),
     CACHE_TTL.healthSummary,
     async () => {
       await connect();
 
-      // Single shared TotalStock read for both stockMovement and inventoryBalance
-      const allStock = await TotalStock.find(
+      // Execute once and share the promise while the ledger queries run.
+      const allStock = TotalStock.find(
         { email },
-        { name: 1, unit: 1, quantity: 1, price: 1 }
-      ).lean<StockRowLite[]>();
+        { _id: 0, name: 1, unit: 1, quantity: 1, price: 1 }
+      ).batchSize(2000).lean<StockRowLite[]>().exec();
 
       const [stockMovement, salesTrend, inventoryBalance, activityRecency] =
         await Promise.all([

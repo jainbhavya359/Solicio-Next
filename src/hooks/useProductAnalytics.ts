@@ -6,8 +6,10 @@ import { v4 as uuidv4 } from 'uuid';
 export function useProductAnalytics() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const startTime = useRef(Date.now());
+  const startTime = useRef(0);
   const sessionId = useRef<string | null>(null);
+  const lastView = useRef<string | null>(null);
+  const query = searchParams?.toString();
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -18,7 +20,7 @@ export function useProductAnalytics() {
     }
   }, []);
 
-  const capture = useCallback((eventName: string, metadata: any = {}) => {
+  const capture = useCallback((eventName: string, metadata: Record<string, unknown> = {}) => {
     if (typeof window === 'undefined') return;
 
     const payload = {
@@ -44,35 +46,40 @@ export function useProductAnalytics() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     
-    startTime.current = Date.now();
-    capture('page_view', { pathname, searchParams: searchParams?.toString() });
+    const view = `${pathname}?${query ?? ""}`;
+    if (lastView.current !== view) {
+      lastView.current = view;
+      startTime.current = Date.now();
+      capture('page_view', { pathname, searchParams: query });
+    }
 
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'hidden') {
-        const durationSec = Math.round((Date.now() - startTime.current) / 1000);
-        if (durationSec > 0) {
-           capture('page_exit', { pathname, duration_seconds: durationSec });
-        }
-      } else if (document.visibilityState === 'visible') {
-        startTime.current = Date.now();
-      }
-    };
-
-    const handleBeforeUnload = () => {
+    let exited = false;
+    const recordExit = () => {
+      if (exited) return;
+      exited = true;
       const durationSec = Math.round((Date.now() - startTime.current) / 1000);
       if (durationSec > 0) {
         capture('page_exit', { pathname, duration_seconds: durationSec });
       }
     };
 
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        recordExit();
+      } else if (document.visibilityState === 'visible') {
+        exited = false;
+        startTime.current = Date.now();
+      }
+    };
+
     document.addEventListener('visibilitychange', handleVisibilityChange);
-    window.addEventListener('beforeunload', handleBeforeUnload);
+    window.addEventListener('pagehide', recordExit);
 
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
-      window.removeEventListener('beforeunload', handleBeforeUnload);
+      window.removeEventListener('pagehide', recordExit);
     };
-  }, [pathname, searchParams, capture]);
+  }, [pathname, query, capture]);
 
   return { capture };
 }

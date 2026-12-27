@@ -4,7 +4,6 @@ import { roundMoney } from "@/src/utils/money";
 
 interface StockMovementAggRow {
   _id: { name: string; unit: string };
-  lastMovedAt?: Date | null;
   lastSaleAt?: Date | null;
 }
 
@@ -39,7 +38,7 @@ export interface StockRowLite {
 
 export async function computeStockMovement(
   email: string,
-  preloadedStock?: StockRowLite[]
+  preloadedStock?: StockRowLite[] | Promise<StockRowLite[]>
 ) {
   const now = Date.now();
 
@@ -50,36 +49,20 @@ export async function computeStockMovement(
         $match: {
           email,
           isReversal: false,
-          voucherType: {
-            $in: ["Purchase", "Sale", "PurchaseReturn", "SaleReturn"],
-          },
+          voucherType: "Sale",
         },
       },
       {
         $group: {
           _id: { name: "$itemName", unit: "$unit" },
-          lastMovedAt: { $max: "$date" },
-          lastSaleAt: {
-            $max: {
-              $cond: [
-                { $eq: ["$voucherType", "Sale"] },
-                "$date",
-                null,
-              ],
-            },
-          },
+          lastSaleAt: { $max: "$date" },
         },
       },
-    ]),
-    preloadedStock
-      ? Promise.resolve(preloadedStock)
-      : TotalStock.find(
-          {
-            email,
-            quantity: { $gt: 0 },
-          },
-          { name: 1, unit: 1, quantity: 1, price: 1 }
-        ).lean<StockRowLite[]>(),
+    ]).option({ batchSize: 2000 }),
+    preloadedStock ?? TotalStock.find(
+      { email, quantity: { $gt: 0 } },
+      { _id: 0, name: 1, unit: 1, quantity: 1, price: 1 }
+    ).batchSize(2000).lean<StockRowLite[]>(),
   ]);
 
   const stock = stockRaw.filter((s) => (s.quantity ?? 0) > 0);

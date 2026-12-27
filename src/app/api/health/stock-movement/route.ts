@@ -12,6 +12,10 @@ async function _GET(req: NextRequest) {
 
     await connect();
     const result = await computeStockMovement(authResult.email);
+    if (req.nextUrl.searchParams.get("view") === "slow") {
+      const { slowMovingCount, slowStockValue, slowMoving } = result;
+      return NextResponse.json({ slowMovingCount, slowStockValue, slowMoving });
+    }
     return NextResponse.json(result);
   } catch (err) {
     console.error("Stock movement score error:", err);

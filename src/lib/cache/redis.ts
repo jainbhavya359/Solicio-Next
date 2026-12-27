@@ -1,4 +1,21 @@
 import { Redis } from "@upstash/redis";
+import { after } from "next/server";
+
+// Cache reads are optional. Don't let network stalls or SDK retries hold up
+// the primary DB read. Committed-write invalidations keep their normal retries.
+const CACHE_READ_BUDGET_MS = 180;
+
+async function readWithinBudget<T>(read: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new DOMException("Cache read timed out", "TimeoutError")), CACHE_READ_BUDGET_MS);
+  });
+  try {
+    return await Promise.race([read, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /**
  * Clean environment variable values copied from `.env` files or dashboards:
@@ -81,14 +98,14 @@ function formatSafeErrorReason(prefix: string, err: unknown): string {
   return `${prefix}:${err.name || "Error"}`;
 }
 
-/**
- * Centralized, tenant-isolated cache keys.
- * Every business-scoped key includes the normalized business email so tenants never share entries.
- *
- * Financial overview / cash-flow / health keys also include a monotonic per-business `ledgerRev`
- * version number so every committed ledger mutation invalidates ALL cached date ranges in O(1)
- * without scanning Redis.
- */
+// Read the revision and value together. A concurrent write can make a late
+// cache fill obsolete, but the next reader will reject its old revision.
+function ledgerKey(email: string, suffix: string) {
+  const prefix = `solicio:biz:${normalizeEmail(email)}`;
+  return { revisionKey: `${prefix}:ledger-rev`, key: `${prefix}:ledger:${suffix}` };
+}
+
+/** Centralized, tenant-isolated cache keys. */
 export const CACHE_KEYS = {
   companyProfile: (email: string) => `solicio:biz:${normalizeEmail(email)}:company-profile`,
   products: (email: string) => `solicio:biz:${normalizeEmail(email)}:products`,
@@ -97,12 +114,10 @@ export const CACHE_KEYS = {
   loans: (email: string) => `solicio:biz:${normalizeEmail(email)}:loans`,
   inventory: (email: string) => `solicio:biz:${normalizeEmail(email)}:inventory`,
   ledgerVersion: (email: string) => `solicio:biz:${normalizeEmail(email)}:ledger-rev`,
-  overview: (email: string, rev: number, from: string, to: string, todayIST: string) =>
-    `solicio:biz:${normalizeEmail(email)}:v${rev}:overview:${from}:${to}:${todayIST}`,
-  cashFlow: (email: string, rev: number, todayIST: string) =>
-    `solicio:biz:${normalizeEmail(email)}:v${rev}:cash-flow:${todayIST}`,
-  healthSummary: (email: string, rev: number, todayIST: string) =>
-    `solicio:biz:${normalizeEmail(email)}:v${rev}:health-summary:${todayIST}`,
+  overview: (email: string, from: string, to: string, todayIST: string) =>
+    ledgerKey(email, `overview:${from}:${to}:${todayIST}`),
+  cashFlow: (email: string, todayIST: string) => ledgerKey(email, `cash-flow:${todayIST}`),
+  healthSummary: (email: string, todayIST: string) => ledgerKey(email, `health-summary:${todayIST}`),
   tips: () => "solicio:global:tips",
 } as const;
 
@@ -119,23 +134,6 @@ export const CACHE_TTL = {
   healthSummary: 300, // 5 minutes — version-invalidated on every ledger write
   tips: 3600, // 1 hour — static global tips pool
 } as const;
-
-/**
- * Reads the tenant's current ledger cache revision (returns 0 when Redis is disabled/unavailable).
- */
-export async function getLedgerCacheVersion(email: string): Promise<number> {
-  const redis = getRedis();
-  if (!redis) return 0;
-
-  try {
-    const val = await redis.get<number | string>(CACHE_KEYS.ledgerVersion(email));
-    const parsed = Number(val);
-    return Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed) : 0;
-  } catch (err) {
-    console.warn(`[cache] GET ledger version failed for "${normalizeEmail(email)}":`, err);
-    return 0;
-  }
-}
 
 /**
  * Atomically increments the tenant's ledger cache revision AFTER a committed DB write,
@@ -179,7 +177,7 @@ export function cacheHeaders(
  * Falls back cleanly to `loader()` if Redis is not configured or encounters a transient error.
  */
 export async function getOrSetCache<T>(
-  key: string,
+  target: string | ReturnType<typeof ledgerKey>,
   ttlSeconds: number,
   loader: () => Promise<T>
 ): Promise<CachedResult<T>> {
@@ -190,15 +188,28 @@ export async function getOrSetCache<T>(
   }
 
   const redis = lookup.client;
+  const key = typeof target === "string" ? target : target.key;
+  let revision: number | undefined;
 
   try {
-    const cached = await redis.get<T>(key);
+    let cached: T | null;
+    if (typeof target === "string") {
+      cached = await readWithinBudget(redis.get<T>(key));
+    } else {
+      const [raw, entry] = await readWithinBudget(redis.mget<[
+        number | string | null,
+        { revision: number; data: T } | null,
+      ]>(target.revisionKey, key));
+      revision = Number(raw ?? 0);
+      if (!Number.isSafeInteger(revision) || revision < 0) throw new Error("Invalid ledger revision");
+      cached = entry?.revision === revision ? entry.data : null;
+    }
     if (cached !== null && cached !== undefined) {
       return { data: cached, cacheStatus: "HIT" };
     }
   } catch (err) {
     const reason = formatSafeErrorReason("get-error", err);
-    console.warn(`[cache] GET failed for key "${key}" (${reason}), falling back to DB:`, err);
+    console.warn(`[cache] Read failed (${reason}), falling back to DB`);
     const data = await loader();
     return { data, cacheStatus: "BYPASS", cacheReason: reason };
   }
@@ -207,11 +218,17 @@ export async function getOrSetCache<T>(
 
   // Avoid storing empty/null misses so newly created records never wait on a negative cache entry.
   if (data !== undefined && data !== null) {
-    try {
-      await redis.set(key, data, { ex: ttlSeconds });
-    } catch (err) {
-      console.warn(`[cache] SET failed for key "${key}":`, err);
-    }
+    const store = async () => {
+      try {
+        const value = revision === undefined ? data : { revision, data };
+        await redis.set(key, value, { ex: ttlSeconds });
+      } catch (err) {
+        console.warn("[cache] Write failed", formatSafeErrorReason("set-error", err));
+      }
+    };
+    // Only revision-checked values can safely be populated after a later mutation.
+    if (revision !== undefined) after(store);
+    else await store();
   }
 
   return { data, cacheStatus: "MISS" };

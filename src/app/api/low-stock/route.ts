@@ -118,8 +118,11 @@ async function _GET(req: NextRequest) {
     const [products, salesAgg] = await Promise.all([
       Products.find(
         { email },
-        { name: 1, unit: 1, productType: 1, quantity: 1, recipe: 1, lowStockConfig: 1 }
-      ).lean(),
+        {
+          name: 1, unit: 1, productType: 1, quantity: 1, lowStockConfig: 1,
+          "recipe.productId": 1, "recipe.qtyRequired": 1,
+        }
+      ).batchSize(2000).lean(),
       LedgerEntry.aggregate<{ _id: { itemName: string; unit: string }; soldQty: number }>([
         {
           $match: {
@@ -135,7 +138,7 @@ async function _GET(req: NextRequest) {
             soldQty: { $sum: { $ifNull: ["$creditQty", 0] } },
           },
         },
-      ]),
+      ]).option({ batchSize: 2000 }),
     ]);
 
     const qtyMap = new Map<string, number>();
@@ -150,6 +153,7 @@ async function _GET(req: NextRequest) {
 
     const alerts: Record<string, unknown>[] = [];
     const explanations: Record<string, unknown>[] = [];
+    const compact = req.nextUrl.searchParams.get("view") === "alerts";
 
     const defaults = {
       minQty: 5,
@@ -187,6 +191,7 @@ async function _GET(req: NextRequest) {
       const result = evaluateSeverity(qty, avgDailySales, cfg);
 
       if (result.severity === "OK") {
+        if (compact) continue;
         explanations.push({
           product: p.name,
           unit: p.unit,
@@ -216,7 +221,7 @@ async function _GET(req: NextRequest) {
         count: alerts.length,
         products: alerts,
       },
-      noAlerts: explanations,
+      ...(compact ? { noAlertCount: products.length - alerts.length } : { noAlerts: explanations }),
     });
   } catch (err) {
     console.error("Low stock API error:", err);

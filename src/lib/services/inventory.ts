@@ -32,7 +32,7 @@ export async function getInventorySummary(
           lastSaleAt: 1,
           recipe: 1,
         }
-      ).lean();
+      ).batchSize(2000).lean();
 
       const qtyMap = new Map<string, number>();
       for (const p of products) {

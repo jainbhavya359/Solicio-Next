@@ -6,6 +6,30 @@ import { requireAuthenticatedBusiness } from "@/src/lib/auth/session";
 import { roundMoney } from "@/src/utils/money";
 import { buildHalfOpenDateRange } from "@/src/utils/dates";
 
+interface ValuationRow {
+  _id: { product: string; unit: string };
+  quantity: number;
+  totalValue: number;
+  comparisonQty: number;
+  comparisonValue: number;
+}
+
+function snapshot(rows: ValuationRow[], asOf: string, comparison = false) {
+  const items = [];
+  for (const row of rows) {
+    const quantity = comparison ? row.comparisonQty : row.quantity;
+    if (quantity <= 0) continue;
+    const value = comparison ? row.comparisonValue : row.totalValue;
+    items.push({
+      ...row._id,
+      quantity,
+      rate: roundMoney(value / quantity),
+      value: roundMoney(value),
+    });
+  }
+  return { asOf, count: items.length, items };
+}
+
 async function _GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
@@ -23,57 +47,61 @@ async function _GET(req: NextRequest) {
       );
     }
 
+    const compareDate = searchParams.get("compareDate");
     let asOfExclusive: Date;
+    let compareExclusive: Date | undefined;
     try {
       asOfExclusive = buildHalfOpenDateRange(date, date).endExclusive;
+      if (compareDate !== null) {
+        compareExclusive = buildHalfOpenDateRange(compareDate, compareDate).endExclusive;
+      }
     } catch {
       return NextResponse.json({ error: "Invalid date format" }, { status: 400 });
     }
 
     await connect();
 
-    const layers = await StockLayer.find({
-      email,
-      date: { $lt: asOfExclusive },
-      qtyRemaining: { $gt: 0 },
-    })
-      .select("productName unit qtyRemaining rate")
-      .lean();
-
-    const map = new Map<
-      string,
-      { product: string; unit: string; quantity: number; totalValue: number }
-    >();
-
-    for (const l of layers) {
-      const key = `${l.productName}|${l.unit}`;
-      let entry = map.get(key);
-      if (!entry) {
-        entry = {
-          product: l.productName,
-          unit: l.unit,
-          quantity: 0,
-          totalValue: 0,
-        };
-        map.set(key, entry);
-      }
-
-      entry.quantity += l.qtyRemaining;
-      entry.totalValue += l.qtyRemaining * l.rate;
-    }
-
-    const result = Array.from(map.values()).map((p) => ({
-      product: p.product,
-      unit: p.unit,
-      quantity: p.quantity,
-      rate: p.quantity > 0 ? roundMoney(p.totalValue / p.quantity) : 0,
-      value: roundMoney(p.totalValue),
-    }));
+    // Both dates use the same remaining FIFO layers. Accumulate each cutoff
+    // independently so comparisons also work in reverse chronological order.
+    const latest = compareExclusive && compareExclusive > asOfExclusive
+      ? compareExclusive : asOfExclusive;
+    // Preserve the previous layer-by-layer addition order. MongoDB's compensated
+    // $sum can move weighted rates across a half-paise rounding boundary.
+    const before = (end: Date, field: string | { $multiply: string[] }) => ({
+      $push: end === latest ? field : { $cond: [{ $lt: ["$date", end] }, field, 0] },
+    });
+    const sum = (input: string) => ({
+      $reduce: { input, initialValue: 0, in: { $add: ["$$value", "$$this"] } },
+    });
+    const layerValue = { $multiply: ["$qtyRemaining", "$rate"] };
+    const rows = await StockLayer.aggregate<ValuationRow>([
+      { $match: { email, date: { $lt: latest }, qtyRemaining: { $gt: 0 } } },
+      {
+        $group: {
+          _id: { product: "$productName", unit: "$unit" },
+          quantities: before(asOfExclusive, "$qtyRemaining"),
+          values: before(asOfExclusive, layerValue),
+          ...(compareExclusive && {
+            comparisonQuantities: before(compareExclusive, "$qtyRemaining"),
+            comparisonValues: before(compareExclusive, layerValue),
+          }),
+        },
+      },
+      {
+        $project: {
+          quantity: sum("$quantities"),
+          totalValue: sum("$values"),
+          ...(compareExclusive && {
+            comparisonQty: sum("$comparisonQuantities"),
+            comparisonValue: sum("$comparisonValues"),
+          }),
+        },
+      },
+    ]).option({ batchSize: 2000 });
 
     return NextResponse.json({
-      asOf: date,
-      count: result.length,
-      items: result,
+      ...snapshot(rows, date),
+      ...(compareDate && { comparison: snapshot(rows, compareDate, true) }),
     });
   } catch (err) {
     console.error("Stock valuation error:", err);

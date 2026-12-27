@@ -25,7 +25,7 @@ const pinoLogger = pino({
   },
 });
 
-async function logToDb(level: 'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal', message: string, metadata: any) {
+async function logToDb(level: 'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal', message: string, metadata: Record<string, unknown>) {
   // Always log to terminal via Pino immediately
   pinoLogger[level](metadata || {}, message);
 
@@ -33,8 +33,7 @@ async function logToDb(level: 'trace' | 'debug' | 'info' | 'warn' | 'error' | 'f
     // Ensure Mongoose is connected before creating a model entry
     await connect();
 
-    // Mongoose creates entry asynchronously (fire and forget)
-    TelemetryModel.create({
+    await TelemetryModel.create({
       level,
       message,
       trace_id: metadata?.trace_id || metadata?.traceId || null,
@@ -43,16 +42,17 @@ async function logToDb(level: 'trace' | 'debug' | 'info' | 'warn' | 'error' | 'f
     }).catch(err => {
       pinoLogger.error({ error: err.message }, "MongoDB Telemetry Write Failed");
     });
-  } catch (error: any) {
-    pinoLogger.error({ error: error.message }, "Telemetry DB connection failed");
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "Unknown failure";
+    pinoLogger.error({ error: reason }, "Telemetry DB connection failed");
   }
 }
 
 export const logger = {
-  trace: (metadata: any, message: string) => logToDb('trace', message, metadata),
-  debug: (metadata: any, message: string) => logToDb('debug', message, metadata),
-  info: (metadata: any, message: string) => logToDb('info', message, metadata),
-  warn: (metadata: any, message: string) => logToDb('warn', message, metadata),
-  error: (metadata: any, message: string) => logToDb('error', message, metadata),
-  fatal: (metadata: any, message: string) => logToDb('fatal', message, metadata),
+  trace: (metadata: Record<string, unknown>, message: string) => logToDb('trace', message, metadata),
+  debug: (metadata: Record<string, unknown>, message: string) => logToDb('debug', message, metadata),
+  info: (metadata: Record<string, unknown>, message: string) => logToDb('info', message, metadata),
+  warn: (metadata: Record<string, unknown>, message: string) => logToDb('warn', message, metadata),
+  error: (metadata: Record<string, unknown>, message: string) => logToDb('error', message, metadata),
+  fatal: (metadata: Record<string, unknown>, message: string) => logToDb('fatal', message, metadata),
 };

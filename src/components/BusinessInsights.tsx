@@ -72,9 +72,9 @@ function InsightsWorkspace({ email }: { email: string }) {
   const [slowRetry, setSlowRetry] = useState(0);
   const panel = useRef<HTMLElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const lowStock = useInsightQuery<StockAlertData>("/api/low-stock", email, revision + alertRetry);
+  const lowStock = useInsightQuery<StockAlertData>("/api/low-stock?view=alerts", email, revision + alertRetry);
   const cashFlow = useInsightQuery<CashFlowData>("/api/cash-flow", email, revision + cashRetry);
-  const slowMoving = useInsightQuery<SlowMovingStockData>("/api/health/stock-movement", email, revision + slowRetry);
+  const slowMoving = useInsightQuery<SlowMovingStockData>("/api/health/stock-movement?view=slow", email, revision + slowRetry);
 
   useLayoutEffect(() => {
     if (action) panel.current?.focus();

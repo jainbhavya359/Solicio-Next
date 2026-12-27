@@ -13,7 +13,7 @@ function scoreFromRatio(ratio: number): number {
 
 export async function computeInventoryBalance(
   email: string,
-  preloadedStock?: Array<{ price?: number }>
+  preloadedStock?: Array<{ price?: number }> | Promise<Array<{ price?: number }>>
 ) {
   const DAYS = 30;
   const today = new Date();
@@ -22,9 +22,7 @@ export async function computeInventoryBalance(
 
   /* ---------- STOCK VALUE + SINGLE LEDGER AGGREGATION (PARALLEL) ---------- */
   const [stock, aggRows] = await Promise.all([
-    preloadedStock
-      ? Promise.resolve(preloadedStock)
-      : TotalStock.find({ email }).select("price").lean(),
+    preloadedStock ?? TotalStock.find({ email }).select("price").lean(),
     LedgerEntry.aggregate<{
       sales30: number;
       sales15: number;

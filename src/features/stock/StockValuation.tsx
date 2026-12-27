@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import axios from "axios";
+import { fetchValuationComparison } from "@/src/lib/api/businessInsights";
 import { useUser } from "@clerk/nextjs";
 import {
   ArrowDownRight,
@@ -15,14 +15,6 @@ import {
 } from "lucide-react";
 import { formatLocalDateYMD } from "@/src/utils/dates";
 import styles from "@/src/features/dashboard/Dashboard.module.css";
-
-interface ValuationRow {
-  product: string;
-  unit: string;
-  quantity: number;
-  rate: number;
-  value: number;
-}
 
 interface RowDelta {
   product: string;
@@ -55,19 +47,10 @@ export default function StockValuationComparison() {
     const buildComparison = async () => {
       setLoading(true);
       try {
-        const [openingRes, closingRes] = await Promise.all([
-          axios.get("/api/stock-valuation", {
-            params: { email, date: fromDate },
-            signal: controller.signal,
-          }),
-          axios.get("/api/stock-valuation", {
-            params: { email, date: toDate },
-            signal: controller.signal,
-          }),
-        ]);
-
-        const opening = (openingRes.data.items || []) as ValuationRow[];
-        const closing = (closingRes.data.items || []) as ValuationRow[];
+        const { opening, closing } = await fetchValuationComparison(
+          email, fromDate, toDate, controller.signal
+        );
+        if (controller.signal.aborted) return;
 
         const map = new Map<string, RowDelta>();
         for (const r of opening) {
@@ -104,7 +87,7 @@ export default function StockValuationComparison() {
 
         setRows(Array.from(map.values()));
       } catch (err) {
-        if (axios.isCancel(err)) return;
+        if (controller.signal.aborted) return;
         console.error("Valuation fetch failed", err);
       } finally {
         if (!controller.signal.aborted) setLoading(false);

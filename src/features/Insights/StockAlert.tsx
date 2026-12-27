@@ -18,12 +18,6 @@ interface StockAlert {
   status: string;
 }
 
-interface NoAlertExplanation {
-  product: string;
-  unit: string;
-  message: string;
-}
-
 function severityTone(severity: Severity): "critical" | "warning" {
   return severity === "CRITICAL" ? "critical" : "warning";
 }
@@ -33,7 +27,7 @@ export default function StockAlertSmart({
 }: {
   data: {
     alerts: { count: number; products: StockAlert[] };
-    noAlerts: NoAlertExplanation[];
+    noAlertCount: number;
   } | null;
 }) {
   const [open, setOpen] = useState(false);
@@ -137,11 +131,11 @@ export default function StockAlertSmart({
                 })}
               </div>
 
-              {data.noAlerts.length > 0 && (
+              {data.noAlertCount > 0 && (
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, paddingTop: 6 }}>
                   <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: "0.86rem", color: "var(--brand)", fontWeight: 550 }}>
                     <CheckCircle2 size={15} aria-hidden="true" />
-                    {data.noAlerts.length} product{data.noAlerts.length === 1 ? "" : "s"} healthy
+                    {data.noAlertCount} product{data.noAlertCount === 1 ? "" : "s"} healthy
                   </span>
                   <Link href="/inventory" className={styles.quietButton} style={{ minHeight: 34, padding: "4px 12px" }}>
                     Manage inventory

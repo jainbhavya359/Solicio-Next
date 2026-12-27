@@ -199,7 +199,7 @@ function InventoryOverview({ email, revision, visible, onRefresh, onSelect, onAc
   const [alertRetry, setAlertRetry] = useState(0);
   const [historyRetry, setHistoryRetry] = useState(0);
   const stock = useInsightQuery<StockReportData>("/api/inventory", email, revision + stockRetry);
-  const alerts = useInsightQuery<StockAlertData>("/api/low-stock", email, revision + alertRetry);
+  const alerts = useInsightQuery<StockAlertData>("/api/low-stock?view=alerts", email, revision + alertRetry);
   const history = useInsightQuery<InventoryHistoryRow[]>("/api/stock", email, revision + historyRetry);
 
   return (

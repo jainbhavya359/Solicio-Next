@@ -23,7 +23,7 @@ export interface StockAlertData {
       status: string;
     }[];
   };
-  noAlerts: unknown[];
+  noAlertCount: number;
 }
 
 const money = new Intl.NumberFormat("en-IN", {
@@ -115,7 +115,7 @@ export function LowStockDetails({ data, showInventoryLink = true }: { data: Stoc
   const [open, setOpen] = useState(false);
   const id = useId();
   const hasAlerts = data.alerts.count > 0;
-  const withoutAlerts = data.noAlerts.length;
+  const withoutAlerts = data.noAlertCount;
 
   return (
     <>

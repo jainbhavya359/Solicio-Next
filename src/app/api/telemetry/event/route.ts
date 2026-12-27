@@ -1,33 +1,23 @@
 import { withTelemetry as withTraceDock } from "@tracedock-dev/nextjs";
-import { NextResponse } from 'next/server';
-import { logger } from '@/src/lib/telemetry/logger';
+import { after, NextResponse } from "next/server";
 
 async function _POST(req: Request) {
   try {
-    const text = await req.text();
-    let body;
-    try { 
-      body = JSON.parse(text); 
-    } catch { 
-      return NextResponse.json({ ok: false }, { status: 400 }); 
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return NextResponse.json({ ok: false }, { status: 400 });
     }
 
-    const { event_type, url, duration_seconds, session_id, user_id, ...metadata } = body;
-
-    logger.info(
-      { 
-        event_type: event_type || 'custom_event',
-        url,
-        duration_seconds,
-        session_id,
-        user_id,
-        ...metadata
-      }, 
-      `Frontend Event: ${event_type}`
-    );
+    // Load Pino and Mongoose after acknowledgement and keep the runtime
+    // alive until the event write settles.
+    after(async () => {
+      const { logger } = await import("@/src/lib/telemetry/logger");
+      const eventType = body.event_type || "custom_event";
+      await logger.info({ ...body, event_type: eventType }, `Frontend Event: ${eventType}`);
+    });
 
     return NextResponse.json({ ok: true });
-  } catch (err: any) {
+  } catch {
     return NextResponse.json({ ok: false }, { status: 500 });
   }
 }

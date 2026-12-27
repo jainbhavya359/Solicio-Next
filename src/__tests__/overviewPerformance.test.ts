@@ -5,6 +5,7 @@ const { mockAuth, mockCurrentUser, mockRedis } = vi.hoisted(() => ({
   mockCurrentUser: vi.fn(),
   mockRedis: {
     get: vi.fn(),
+    mget: vi.fn(),
     set: vi.fn(),
     del: vi.fn(),
     incr: vi.fn(),
@@ -20,6 +21,13 @@ vi.mock("@upstash/redis", () => ({
   Redis: vi.fn(() => mockRedis),
 }));
 
+vi.mock("next/server", async (importOriginal) => ({
+  ...await importOriginal<typeof import("next/server")>(),
+  after: vi.fn(),
+}));
+
+import { after } from "next/server";
+
 vi.mock("@/src/dbConfig/dbConnection", () => ({
   default: vi.fn(),
 }));
@@ -32,7 +40,7 @@ import {
 import {
   bumpLedgerCacheVersion,
   CACHE_KEYS,
-  getLedgerCacheVersion,
+  getOrSetCache,
   resetRedisClientForTests,
 } from "@/src/lib/cache/redis";
 import {
@@ -164,23 +172,43 @@ describe("overview optimization helpers", () => {
   });
 
   it("isolates versioned overview cache keys by business, revision, range, and IST day", async () => {
-    mockRedis.get.mockResolvedValue(4);
+    mockRedis.mget.mockResolvedValueOnce(["4", { revision: 4, data: { total: 10 } }]);
     mockRedis.incr.mockResolvedValue(5);
 
-    const rev = await getLedgerCacheVersion("BizA@Example.com");
-    expect(rev).toBe(4);
-    expect(mockRedis.get).toHaveBeenCalledWith(
-      "solicio:biz:biza@example.com:ledger-rev"
-    );
-
-    const keyA = CACHE_KEYS.overview("BizA@Example.com", rev, "2026-12-15", "2026-12-22", "2026-12-22");
-    const keyB = CACHE_KEYS.overview("BizB@Example.com", rev, "2026-12-15", "2026-12-22", "2026-12-22");
-    expect(keyA).not.toBe(keyB);
-    expect(keyA).toContain(":v4:overview:2026-12-15:2026-12-22:2026-12-22");
+    const keyA = CACHE_KEYS.overview("BizA@Example.com", "2026-12-15", "2026-12-22", "2026-12-22");
+    const keyB = CACHE_KEYS.overview("BizB@Example.com", "2026-12-15", "2026-12-22", "2026-12-22");
+    expect(keyA.key).not.toBe(keyB.key);
+    expect(keyA.key).toContain(":overview:2026-12-15:2026-12-22:2026-12-22");
+    const load = vi.fn().mockResolvedValue({ total: 20 });
+    expect(await getOrSetCache(keyA, 180, load)).toEqual({ cacheStatus: "HIT", data: { total: 10 } });
+    expect(mockRedis.mget).toHaveBeenCalledWith(CACHE_KEYS.ledgerVersion("biza@example.com"), keyA.key);
+    expect(mockRedis.get).not.toHaveBeenCalled();
+    expect(load).not.toHaveBeenCalled();
 
     await bumpLedgerCacheVersion("BizA@Example.com");
     expect(mockRedis.incr).toHaveBeenCalledWith(
       "solicio:biz:biza@example.com:ledger-rev"
     );
+    mockRedis.mget.mockResolvedValueOnce([5, { revision: 4, data: { total: 10 } }]);
+    expect(await getOrSetCache(keyA, 180, load)).toEqual({ cacheStatus: "MISS", data: { total: 20 } });
+    expect(mockRedis.set).not.toHaveBeenCalled();
+    const [store] = vi.mocked(after).mock.calls[0];
+    if (typeof store === "function") await store();
+    expect(mockRedis.set).toHaveBeenCalledWith(keyA.key, { revision: 5, data: { total: 20 } }, { ex: 180 });
+  });
+
+  it("falls back to fresh data when Redis stalls without writing a stale revision", async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      mockRedis.mget.mockReturnValueOnce(new Promise(() => {}));
+      const result = getOrSetCache(CACHE_KEYS.cashFlow("a@example.com", "2026-12-22"), 180, async () => 10);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(await result).toEqual({ cacheStatus: "BYPASS", cacheReason: "get-error:TimeoutError", data: 10 });
+      expect(after).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+      vi.useRealTimers();
+    }
   });
 });
