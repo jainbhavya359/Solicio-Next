@@ -1,7 +1,7 @@
 .workspace {
   padding-block: clamp(28px, 4.6vw, 66px) clamp(48px, 7vw, 90px);
-  --risk: light-dark(#8b3540, #f2b6c0);
-  --risk-bg: light-dark(#f9e7ea, #4a2c34);
+  --risk: light-dark(#8b3540, #f2a6ad);
+  --risk-bg: light-dark(#f9e7ea, #381f24);
 }
 
 .heading {

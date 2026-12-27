@@ -73,9 +73,9 @@
   border-radius: 20px;
   --tone: var(--brand);
 }
-.card[data-tone="danger"], .feed .warning { --tone: light-dark(#9b263b,#ffb1bb); }
+.card[data-tone="danger"], .feed .warning { --tone: light-dark(#9b263b,#f2a6ad); }
 .feed .warning { color: var(--tone); }
-.card[data-tone="warning"] { --tone: light-dark(#87470a,#ffcd83); }
+.card[data-tone="warning"] { --tone: light-dark(#87470a,#e7c285); }
 .icon, .badge {
   display: inline-flex;
   color: var(--tone);

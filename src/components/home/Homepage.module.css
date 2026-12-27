@@ -1,25 +1,26 @@
 .home {
   color-scheme: light dark;
-  --paper: light-dark(#f7f8f3, #161e19);
-  --surface: light-dark(#fff, #202c24);
-  --ink: light-dark(#192820, #edf3ea);
-  --muted: light-dark(#4c5c51, #b7c5b9);
-  --line: light-dark(#d6dfd5, #3c4d41);
-  --wash: light-dark(#edf2e9, #1b271f);
-  --stage: light-dark(#dce9d8, #2c4435);
-  --stage-ink: light-dark(#2c4937, #d1e7d2);
-  --brand: light-dark(#26543d, #c8e7b1);
-  --brand-on: light-dark(#fff, #192a18);
-  --accent: light-dark(#dcebb2, #374b30);
-  --accent-ink: light-dark(#324728, #e3f3c8);
-  --chart: light-dark(#688a68, #608969);
-  --chart-end: light-dark(#3b6b50, #b9d899);
-  --warm: light-dark(#f5e7cc, #4c3e2e);
-  --warm-ink: light-dark(#70480e, #f2ce94);
-  --deep: #192d23;
-  --deep-ink: #f0f4eb;
-  --deep-muted: #c0cec1;
-  --lime: #dcebb2;
+  /* Calm obsidian-slate surfaces & soft eucalyptus-teal accent in dark mode (single source of truth across the app). */
+  --paper: light-dark(#f7f8f3, #0f1514);
+  --surface: light-dark(#fff, #161e1c);
+  --ink: light-dark(#192820, #e7edea);
+  --muted: light-dark(#4c5c51, #9db0a8);
+  --line: light-dark(#d6dfd5, #2a3632);
+  --wash: light-dark(#edf2e9, #1d2724);
+  --stage: light-dark(#dce9d8, #182623);
+  --stage-ink: light-dark(#2c4937, #7aa396);
+  --brand: light-dark(#26543d, #72b89a);
+  --brand-on: light-dark(#fff, #0c1a15);
+  --accent: light-dark(#dcebb2, #1d352d);
+  --accent-ink: light-dark(#324728, #9bd4bc);
+  --chart: light-dark(#688a68, #3f7363);
+  --chart-end: light-dark(#3b6b50, #72b89a);
+  --warm: light-dark(#f5e7cc, #352b1f);
+  --warm-ink: light-dark(#70480e, #e7c285);
+  --deep: light-dark(#192d23, #131d1b);
+  --deep-ink: light-dark(#f0f4eb, #e7edea);
+  --deep-muted: light-dark(#c0cec1, #9db0a8);
+  --lime: light-dark(#dcebb2, #72b89a);
   --radius: 24px;
   --gutter: clamp(20px, 4.5vw, 72px);
 
@@ -933,20 +934,20 @@
 
 .cta .primaryButton {
   background: var(--lime);
-  color: #192a18;
+  color: light-dark(#192a18, #0c1a15);
 }
 
 .cta .primaryButton:hover {
-  background: #edf7d5;
+  background: color-mix(in srgb, var(--lime) 86%, white);
 }
 
 .cta .secondaryButton {
   color: var(--deep-ink);
-  border-color: #64786a;
+  border-color: color-mix(in srgb, var(--deep-ink) 28%, transparent);
 }
 
 .cta .secondaryButton:hover {
-  background: #273e30;
+  background: color-mix(in srgb, var(--deep-ink) 10%, transparent);
 }
 
 .home :is(.insightsCopy, .cta, .footer) :where(a, button):focus-visible {
@@ -960,12 +961,12 @@
   align-items: flex-end;
   gap: 20px;
   padding-block: 25px;
-  border-top: 1px solid #4a6051;
+  border-top: 1px solid color-mix(in srgb, var(--deep-ink) 18%, transparent);
 }
 
 .footer .brandMark {
   background: var(--lime);
-  color: #192a18;
+  color: light-dark(#192a18, #0c1a15);
 }
 
 .footerMain p,
@@ -993,7 +994,7 @@
 }
 
 .copyright {
-  border-top: 1px solid #4a6051;
+  border-top: 1px solid color-mix(in srgb, var(--deep-ink) 18%, transparent);
   padding-block: 16px;
 }
 
@@ -1441,8 +1442,8 @@
 }
 
 .statusTag[data-tone="risk"] {
-  background: light-dark(#f9e7ea, #4a2c34);
-  color: light-dark(#8b3540, #f2b6c0);
+  background: light-dark(#f9e7ea, #381f24);
+  color: light-dark(#8b3540, #f2a6ad);
 }
 
 .miniStatRow {
@@ -1544,7 +1545,7 @@
 .healthPills span {
   padding: 4px 10px;
   border-radius: 999px;
-  background: rgba(220, 235, 178, 0.16);
+  background: color-mix(in srgb, var(--lime) 14%, transparent);
   color: var(--lime);
   font-size: .74rem;
   font-weight: 560;

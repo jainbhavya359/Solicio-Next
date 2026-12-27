@@ -4,10 +4,10 @@ import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import styles from "@/src/features/dashboard/Dashboard.module.css";
 
 const COLORS = [
-  "#26543d", // COGS
-  "#b88a3d", // Expenses
-  "#8b3540", // Write-downs
-  "#4f7f5e", // Net profit
+  "#3b7a64", // COGS
+  "#cfa058", // Expenses
+  "#c97882", // Write-downs
+  "#72b89a", // Net profit
 ];
 
 type ProfitSummary = {

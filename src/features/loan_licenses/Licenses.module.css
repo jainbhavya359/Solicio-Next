@@ -32,8 +32,8 @@
 }
 
 .statTile[data-tone="critical"] {
-  background: light-dark(#fdecec, #3f2224);
-  color: light-dark(#991b1b, #fca5a5);
+  background: light-dark(#fdecec, #381f24);
+  color: light-dark(#991b1b, #f2a6ad);
 }
 
 .statLabel {
@@ -251,8 +251,8 @@
 }
 
 .alertError {
-  background: light-dark(#fdecec, #3f2224);
-  color: light-dark(#991b1b, #fca5a5);
+  background: light-dark(#fdecec, #381f24);
+  color: light-dark(#991b1b, #f2a6ad);
 }
 
 .alertSuccess {
@@ -423,8 +423,8 @@
 }
 
 .statusPill[data-tone="expired"] {
-  background: light-dark(#fdecec, #3f2224);
-  color: light-dark(#991b1b, #fca5a5);
+  background: light-dark(#fdecec, #381f24);
+  color: light-dark(#991b1b, #f2a6ad);
 }
 
 .metaGrid {
@@ -493,9 +493,9 @@
 }
 
 .dangerButton {
-  border: 1px solid light-dark(#f2b8b5, #6e3639);
-  background: light-dark(#fdecec, #3f2224);
-  color: light-dark(#991b1b, #fca5a5);
+  border: 1px solid light-dark(#f2b8b5, #5d3038);
+  background: light-dark(#fdecec, #381f24);
+  color: light-dark(#991b1b, #f2a6ad);
 }
 
 .dangerButton:hover:not(:disabled) {

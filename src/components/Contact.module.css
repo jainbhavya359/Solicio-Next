@@ -169,8 +169,8 @@
 }
 
 .alertError {
-  background: light-dark(#fdecec, #3f2224);
-  color: light-dark(#991b1b, #fca5a5);
+  background: light-dark(#fdecec, #381f24);
+  color: light-dark(#991b1b, #f2a6ad);
 }
 
 .alertSuccess {

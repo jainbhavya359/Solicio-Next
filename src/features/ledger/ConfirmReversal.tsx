@@ -29,7 +29,7 @@ export default function ConfirmReversalModal({
         alignItems: "center",
         justifyContent: "center",
         padding: 16,
-        background: "color-mix(in srgb, #101b14 62%, transparent)",
+        background: "color-mix(in srgb, #090f0e 68%, transparent)",
       }}
       role="dialog"
       aria-modal="true"

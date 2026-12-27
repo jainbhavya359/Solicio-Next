@@ -166,7 +166,7 @@
 
 .dialog[data-inventory-dialog="statement"] { width: min(calc(100% - 28px), 950px); }
 .dialog[open] { display: flex; flex-direction: column; animation: dialog-open 160ms ease-out; }
-.dialog::backdrop { background: #101b14a8; }
+.dialog::backdrop { background: #090f0eb0; }
 
 @keyframes dialog-open { from { opacity: .6; } to { opacity: 1; } }
 

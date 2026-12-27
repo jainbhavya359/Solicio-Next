@@ -112,7 +112,7 @@ const TOOLTIP_STYLE = {
   padding: "8px 12px",
 };
 
-const DONUT_COLORS = ["#26543d", "#4f7f5e", "#7ea27c", "#b8cca0", "#b88a3d"];
+const DONUT_COLORS = ["#3b7a64", "#569c81", "#72b89a", "#9bd4bc", "#cfa058"];
 
 type ChartMode = "curve" | "bar";
 

@@ -5,8 +5,8 @@
   background: var(--paper);
   color: var(--ink);
   overflow-x: clip;
-  --risk: light-dark(#8b3540, #f2b6c0);
-  --risk-bg: light-dark(#f9e7ea, #4a2c34);
+  --risk: light-dark(#8b3540, #f2a6ad);
+  --risk-bg: light-dark(#f9e7ea, #381f24);
   --sidebar-width: 264px;
   --sidebar-bg: light-dark(#c9dcc4, var(--surface));
   --sidebar-footer-bg: light-dark(#bdd2b8, var(--paper));
@@ -15,8 +15,8 @@
   --sidebar-muted: light-dark(#35483a, var(--muted));
   --sidebar-hover: light-dark(rgba(25, 40, 32, 0.08), var(--wash));
   --sidebar-surface: light-dark(rgba(255, 255, 255, 0.56), var(--surface));
-  --sidebar-active-bg: light-dark(#26543d, #c8e7b1);
-  --sidebar-active-ink: light-dark(#fff, #192a18);
+  --sidebar-active-bg: light-dark(#26543d, #72b89a);
+  --sidebar-active-ink: light-dark(#fff, #0c1a15);
   --sidebar-active-border: transparent;
 }
 
@@ -56,7 +56,7 @@
   position: fixed;
   inset: 0;
   z-index: 46;
-  background: color-mix(in srgb, #101b14 55%, transparent);
+  background: color-mix(in srgb, #090f0e 60%, transparent);
 }
 
 /* Sidebar */
@@ -1204,7 +1204,7 @@
   align-items: center;
   justify-content: center;
   padding: 16px;
-  background: color-mix(in srgb, #101b14 62%, transparent);
+  background: color-mix(in srgb, #090f0e 68%, transparent);
 }
 
 .modalCard {

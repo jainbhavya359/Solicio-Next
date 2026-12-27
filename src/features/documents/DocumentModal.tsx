@@ -370,9 +370,9 @@ export default function DocumentModal({
       className={`${marketing.home} ${styles.modalBackdrop}`}
       style={{
         minHeight: 0,
-        background: "color-mix(in srgb, #101b14 68%, transparent)",
-        ["--risk" as string]: "light-dark(#8b3540, #f2b6c0)",
-        ["--risk-bg" as string]: "light-dark(#f9e7ea, #4a2c34)",
+        background: "color-mix(in srgb, #090f0e 72%, transparent)",
+        ["--risk" as string]: "light-dark(#8b3540, #f2a6ad)",
+        ["--risk-bg" as string]: "light-dark(#f9e7ea, #381f24)",
       }}
       role="dialog"
       aria-modal="true"
